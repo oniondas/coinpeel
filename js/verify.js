@@ -98,6 +98,9 @@ export function verify({ claims, m, peel }) {
   if (!cat) add({ id: 'category_missing', sev: 1, claim: 'No category', found: '—', why: 'Say what it is: kurta, scarf, bag…', fix: null });
   if (!claims.material && isGarment) add({ id: 'material_missing', sev: 1, claim: 'No fabric', found: '—', why: '"Not as described" returns start with unknown fabric.', fix: null });
 
+  // 7. Photo checks from the measurement (tilted photo, coin not flat, coin off the item's surface)
+  for (const f of m?.flags || []) add({ id: `m_${f.id}`, sev: f.sev, claim: 'Photo', found: '', why: f.why, fix: null });
+
   // Return-Risk: 0–100. Base risk for the category, plus each unresolved flag. Every point has a reason.
   const base = isGarment ? 18 : 6;
   const pts = flags.reduce((s, f) => s + [0, 6, 16, 30][f.sev], 0);
@@ -106,7 +109,7 @@ export function verify({ claims, m, peel }) {
   const level = score >= 45 ? 'HIGH' : score >= 25 ? 'MEDIUM' : 'LOW';
   return { flags, score, level, sizeFit, colour, isGarment, category: cat, block: flags.some((f) => f.sev >= 3) };
 }
-function sameFamily(a, b) { const tops = ['kurta', 'tshirt', 'shirt', 'dress']; const cloths = ['scarf', 'saree', 'towel', 'bedsheet']; return (tops.includes(a) && tops.includes(b)) || (cloths.includes(a) && cloths.includes(b)); }
+function sameFamily(a, b) { const tops = ['kurta', 'tshirt', 'shirt', 'dress', 'top']; const cloths = ['scarf', 'saree', 'towel', 'bedsheet']; return (tops.includes(a) && tops.includes(b)) || (cloths.includes(a) && cloths.includes(b)); }
 
 export function applyFixes(claims, flags, ids) {
   const out = { ...claims };

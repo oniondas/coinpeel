@@ -112,9 +112,9 @@ export function measure(cv, img, opts = {}) {
     for (const b of blobs) {
       if (!b.ell || b.touches) continue;
       const ax = [b.ell.size.width, b.ell.size.height]; const ratio = Math.min(...ax) / Math.max(...ax);
-      if (ratio < 0.7) continue;
+      if (ratio < 0.35) continue; // steep views are still coins; the tilt gate below decides
       const fillErr = Math.abs(1 - b.fill);
-      if (fillErr > 0.06 || b.solidity < 0.95) continue;
+      if (fillErr > 0.06 + 1.5 / Math.sqrt(b.area) || b.solidity < 0.93) continue; // small coins: pixel steps
       if (b.area > largest * 0.6 && blobs.length > 1 && b.area === largest) continue;
       const score = (1 - fillErr) * b.solidity * ratio;
       if (score > best) { best = score; coin = b; }
@@ -128,13 +128,13 @@ export function measure(cv, img, opts = {}) {
     // ---- Sub-pixel coin rim: 180 rays from the rough centre, strongest outward drop in the
     // background-distance map = true metal edge (ignores the soft cast shadow), ellipse refit ----
     const refined = refineCoin(cv, dist, W, H, coin.ell);
-    if (refined) coin.ell = refined;
+    if (refined) coin.ell = refined.ell;
+    const rim = refined ? refined.pts : ellipsePoints(coin.ell, 90);
     const major = Math.max(coin.ell.size.width, coin.ell.size.height);
-    let minor = Math.min(coin.ell.size.width, coin.ell.size.height);
-    if (minor / major > 0.992) minor = major; // below ~7° the ellipse is noise: treat as flat
-    const tiltDeg = Math.acos(Math.min(1, minor / major)) * 180 / Math.PI;
-    if (tiltDeg > 20) return fail('tilt', `Phone tilted about ${tiltDeg.toFixed(0)}°. Hold the phone flat above the item and retake.`, { blur, tiltDeg });
-    if (major < 18) return fail('coin_small', 'Coin is too small in the photo. Move the phone closer.', { blur });
+    const minorPx = Math.min(coin.ell.size.width, coin.ell.size.height);
+    const ratioTilt = Math.acos(Math.min(1, minorPx / major)) * 180 / Math.PI; // the coin's squash alone, a solution-free check
+    if (ratioTilt > 50) return fail('tilt', `Phone tilted about ${ratioTilt.toFixed(0)}°. Hold the phone flatter above the item and retake.`, { blur, tiltDeg: ratioTilt });
+    if (minorPx < 14) return fail('coin_small', 'Coin is too small in the photo. Move the phone closer.', { blur });
     // Blur measured on the coin itself (rim + embossing), not the plain background
     const cr = coin.rect, pad = Math.round(cr.width * 0.1);
     const roiR = new cv.Rect(Math.max(0, cr.x - pad), Math.max(0, cr.y - pad), Math.min(W - Math.max(0, cr.x - pad), cr.width + 2 * pad), Math.min(H - Math.max(0, cr.y - pad), cr.height + 2 * pad));
@@ -143,19 +143,35 @@ export function measure(cv, img, opts = {}) {
     blur = sd2.doubleAt(0, 0) ** 2;
     if (blur < (opts.blurMin ?? 8)) return fail('blur', 'Photo is blurry. Hold still, tap to focus and retake.', { blur });
 
-    // ---- Tilt correction: undo the foreshortening the coin ellipse reveals ----
-    const theta = coin.ell.angle * Math.PI / 180;
-    // fitEllipse: size.width lies along `angle`. Minor-axis direction:
-    const minorDir = coin.ell.size.width < coin.ell.size.height ? [Math.cos(theta), Math.sin(theta)] : [-Math.sin(theta), Math.cos(theta)];
-    const stretch = major / minor;
-    const pxPerMm = major / coinMm;
-    const pts = prod.ct.data32S; const P = [];
-    for (let i = 0; i < pts.length; i += 2) {
-      const x = pts[i], y = pts[i + 1];
-      const along = x * minorDir[0] + y * minorDir[1];
-      const extra = along * (stretch - 1);
-      P.push([(x + minorDir[0] * extra) / pxPerMm, (y + minorDir[1] * extra) / pxPerMm]); // now in mm
-    }
+    // ---- Perspective correction (full 3D, not a one-direction stretch) ----
+    // A flat coin is a circle on the surface. Its image (an ellipse) fixes the surface's orientation relative to the
+    // camera up to a two-way ambiguity. We undo the camera rotation with a homography, so the surface looks as if
+    // photographed from straight above: then one scale (from the coin) holds everywhere on the surface.
+    const f0 = (opts.focalPx ? opts.focalPx * s : 0.75 * Math.max(W, H)); // typical phone main camera (~26 mm equiv.)
+    const g = opts.gravity && opts.gravity.length === 3 ? unit3(opts.gravity) : null;
+    const prodPts = prod.ct.data32S;
+    const solve = (f) => {
+      const cands = coinNormals(coin.ell, f, W / 2, H / 2);
+      return cands.map((n) => rectify(n, f, W / 2, H / 2, rim, prodPts, coinMm, cv, mats));
+    };
+    let sols = solve(f0).filter(Boolean);
+    if (!sols.length) return fail('tilt', 'Could not read the coin\'s angle. Lay the coin flat and retake from above.', { blur });
+    // choose: phone sensor (gravity) if we have it, else the gentler tilt (right in most real shots)
+    let pick = 0, how = 'coin';
+    if (g && sols.length > 1) { pick = Math.abs(dot3(sols[0].n, g)) >= Math.abs(dot3(sols[1].n, g)) ? 0 : 1; how = 'coin, sign from phone sensor'; }
+    else if (sols.length > 1) pick = sols[0].tilt <= sols[1].tilt ? 0 : 1;
+    let S0 = sols[pick]; const S1 = sols[1 - pick] || S0;
+    const gN = g ? (g[2] < 0 ? g.map((x) => -x) : g) : null;
+    const levelGap = gN ? Math.acos(Math.min(1, Math.abs(dot3(S0.n, gN)))) * 180 / Math.PI : null;
+    // Fusion: a small coin reads the angle to ~1-3°, the phone's level sensor to ~1°. When the two agree within the
+    // coin's own noise, the surface is level and the sensor's angle is used. When they disagree, the surface is
+    // sloped (or the coin is not flat): trust the coin, which sits on the surface, and say so.
+    const coinNoiseDeg = 120 / Math.max(10, S0.coinPx); // measured on the tilt bench: ~2-4° for a 30-60 px coin
+    let useSensor = false;
+    if (gN && levelGap <= Math.max(3, 2.5 * coinNoiseDeg)) { const Sg = rectify(gN, f0, W / 2, H / 2, rim, prodPts, coinMm, cv); if (Sg) { S0 = Sg; useSensor = true; how = 'phone level sensor (coin agrees)'; } }
+    const tiltDeg = S0.tilt;
+    if (tiltDeg > 50) return fail('tilt', `Phone tilted about ${tiltDeg.toFixed(0)}°. Hold the phone flatter above the item and retake.`, { blur, tiltDeg });
+    const P = S0.P, pxPerMm = S0.pxPerMm, stretch = major / Math.max(1, minorPx);
     // Minimum-area rectangle on corrected points (rotating calipers via OpenCV)
     const pm = cv.matFromArray(P.length, 1, cv.CV_32FC2, P.flat()); mats.push(pm);
     const rr = cv.minAreaRect(pm);
@@ -195,18 +211,46 @@ export function measure(cv, img, opts = {}) {
     const lMed = colourLab[0]; let spec = 0; for (const l of cl) if (l > lMed + 22) spec++;
     const sheen = cl.length ? spec / cl.length : 0;
 
-    // error budget: ~0.75 px rim uncertainty after sub-pixel refit, + residual tilt/perspective
-    const errPct = Math.max(1.2, 100 * 0.75 / major + Math.max(0, tiltDeg - 8) * 0.15);
+    // ---- Error budget, computed, not guessed: rim noise + unknown lens focal length + (without the sensor) the
+    // coin's two-way ambiguity. Each is measured by re-running the correction with the alternative. ----
+    const dims = (sol) => { if (!sol) return null; const m2 = cv.matFromArray(sol.P.length, 1, cv.CV_32FC2, sol.P.flat()); const r2 = cv.minAreaRect(m2); m2.delete(); return [Math.max(r2.size.width, r2.size.height), Math.min(r2.size.width, r2.size.height)]; };
+    const d0 = [lenMm, widMm];
+    const rel = (d) => (d ? Math.max(Math.abs(d[0] / d0[0] - 1), Math.abs(d[1] / d0[1] - 1)) * 100 : 0);
+    const alt = (f) => { if (useSensor) return dims(rectify(gN, f, W / 2, H / 2, rim, prodPts, coinMm, cv)); const ss = solve(f).filter(Boolean); if (!ss.length) return null; const k = ss.length > 1 && Math.abs(dot3(ss[1].n, S0.n)) > Math.abs(dot3(ss[0].n, S0.n)) ? 1 : 0; return dims(ss[k]); };
+    const focalErr = tiltDeg < 2 ? 0 : Math.max(rel(alt(f0 * 0.9)), rel(alt(f0 * 1.1))) // phone main cameras: ~24-28 mm equivalent;
+    // without the sensor, the coin's second reading is a real possibility only if it is a photo someone could take (≤50°)
+    // Below ~12° the gentler reading is right in ~98% of simulated shots (tools/bench_tilt.mjs), so only count it above.
+    const ambErr = !g && sols.length > 1 && S0.tilt > 12 && S1.tilt <= 50 && Math.abs(S1.tilt - S0.tilt) > 1 ? rel(dims(S1)) : 0;
+    // Coin-only angle is noisy for a small coin: re-run with the angle nudged by its noise and keep the worst change.
+    let dirErr = 0;
+    if (!useSensor) {
+      const n = S0.n, a = unit3(cross3(n, Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])), b = cross3(n, a), e = coinNoiseDeg * Math.PI / 180;
+      for (const v of [a, b]) for (const sg of [1, -1]) { const n2 = unit3(n.map((x, i) => x + sg * Math.tan(e) * v[i])); dirErr = Math.max(dirErr, rel(dims(rectify(n2, f0, W / 2, H / 2, rim, prodPts, coinMm, cv)))); }
+    }
+    const rimErr = 100 * 0.5 / (S0.coinPx || major); // coin diameter from ~180 sub-pixel rim points
+    const shapeErr = garmentLike ? 1.0 : 0; // body width is read off the outline between sleeves and hem
+    const errPct = Math.max(1.2, rimErr + focalErr + ambErr + dirErr + shapeErr);
+    // ---- Same-plane check (anti-cheat): a straight-edged item must come out square after the correction.
+    // A coin propped up, or not on the item's surface, bends the correction and the corners stop being 90°. ----
+    const plane = planeCheck(cv, P, garmentLike);
+    const flags = [];
+    if (plane.status === 'fail') flags.push({ id: 'plane_mismatch', sev: 2, why: `Corners come out ${plane.maxDev.toFixed(0)}° off square after correction: the coin may not be lying flat on the same surface as the item.` });
+    if (levelGap != null && levelGap > 10) flags.push({ id: 'not_level', sev: 2, why: `The coin says the surface is tilted ${levelGap.toFixed(0)}° but the phone's level sensor disagrees: the coin may not be lying flat, or the surface slopes. Lay the coin flat on the same surface as the item and retake.` });
+    if (!g && tiltDeg > 12 && plane.status !== 'pass') flags.push({ id: 'tilt_unverified', sev: 1, why: `Photo taken about ${tiltDeg.toFixed(0)}° off straight-down, from the gallery: we can't confirm the coin lies flat. Use the camera button for a checked measurement.` });
+    if (ambErr > 4) flags.push({ id: 'tilt_ambiguous', sev: 1, why: `Tilted photo without the phone's level sensor: size is ±${errPct.toFixed(0)}%. Retake with the camera button, held flatter.` });
     const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     return {
       ok: true,
       length_cm: +(lenMm / 10).toFixed(1), width_cm: +(widMm / 10).toFixed(1),
-      body_width_cm: +bodyWidthCm.toFixed(1), garment_length_cm: +garmentLenCm.toFixed(1), garment_like: garmentLike, area_cm2: +(prod.area / (pxPerMm * pxPerMm) * stretch / 100).toFixed(0),
-      tilt_deg: +tiltDeg.toFixed(1), stretch: +stretch.toFixed(3), px_per_mm: +pxPerMm.toFixed(3),
+      body_width_cm: +bodyWidthCm.toFixed(1), garment_length_cm: +garmentLenCm.toFixed(1), garment_like: garmentLike, area_cm2: +(Math.abs(polyArea(P)) / 100).toFixed(0),
+      tilt_deg: +tiltDeg.toFixed(1), stretch: +stretch.toFixed(3), px_per_mm: +pxPerMm.toFixed(3), correction: how,
+      level_gap_deg: levelGap == null ? null : +levelGap.toFixed(1), same_plane: plane.status, flags,
+      err_parts: { rim: +rimErr.toFixed(2), focal: +focalErr.toFixed(2), angle: +dirErr.toFixed(2), ambiguity: +ambErr.toFixed(2) },
+      outline_mm: P.filter((_, i) => i % Math.max(1, Math.floor(P.length / 48)) === 0).map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]),
       err_pct: +errPct.toFixed(1), blur: +blur.toFixed(0), colour_lab: colourLab.map((x) => +x.toFixed(1)), colour_rgb: colourRgb,
       sheen: +sheen.toFixed(3), profile_cm: profile.map((x) => +x.toFixed(1)), ms: Math.round(ms),
       overlay: { scale: s, W, H, coin: { cx: coin.ell.center.x, cy: coin.ell.center.y, w: coin.ell.size.width, h: coin.ell.size.height, angle: coin.ell.angle },
-        product: Array.from(prod.ct.data32S), rect: rectPoints(rr, pxPerMm, minorDir, stretch) },
+        product: Array.from(prod.ct.data32S), rect: rectPoints(rr, pxPerMm, S0.Hinv) },
     };
   } finally {
     for (const m of mats) { try { m.delete(); } catch (_) { /* already freed */ } }
@@ -234,17 +278,91 @@ function refineCoin(cv, dist, W, H, ell) {
   const med = [...res].sort((a, b) => a - b)[res.length >> 1]; const mad = [...res.map((r) => Math.abs(r - med))].sort((a, b) => a - b)[res.length >> 1] + 0.3;
   const kept = []; res.forEach((r, j) => { if (Math.abs(r - med) < 2.5 * mad + 0.02 * med) kept.push(pts[2 * j], pts[2 * j + 1]); });
   if (kept.length >= 60) e = fit(kept);
-  return e;
+  return { ell: e, pts: kept.length >= 60 ? kept : pts };
 }
 
 // Map the corrected (mm) rectangle corners back to image pixels for drawing
-function rectPoints(rr, pxPerMm, d, stretch) {
+function rectPoints(rr, pxPerMm, Hinv) {
   const a = rr.angle * Math.PI / 180, cx = rr.center.x, cy = rr.center.y, w = rr.size.width / 2, h = rr.size.height / 2;
   const ca = Math.cos(a), sa = Math.sin(a);
-  return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => {
-    let X = (cx + x * ca - y * sa) * pxPerMm, Y = (cy + x * sa + y * ca) * pxPerMm;
-    // inverse of the tilt stretch: x' = x + d*(along*(s-1))  =>  along' = along*s
-    const along = X * d[0] + Y * d[1]; const back = along / stretch - along;
-    return [X + d[0] * back, Y + d[1] * back];
-  });
+  return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => applyH(Hinv, (cx + x * ca - y * sa) * pxPerMm, (cy + x * sa + y * ca) * pxPerMm));
+}
+
+// ---------- small 3D geometry helpers (no dependencies) ----------
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit3 = (v) => { const n = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const mul3 = (A, B) => A.map((r) => [0, 1, 2].map((j) => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+const tr3 = (A) => [0, 1, 2].map((i) => [A[0][i], A[1][i], A[2][i]]);
+function applyH(Hm, x, y) { const w = Hm[2][0] * x + Hm[2][1] * y + Hm[2][2]; return [(Hm[0][0] * x + Hm[0][1] * y + Hm[0][2]) / w, (Hm[1][0] * x + Hm[1][1] * y + Hm[1][2]) / w]; }
+function polyArea(P) { let a = 0; for (let i = 0; i < P.length; i++) { const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % P.length]; a += x1 * y2 - x2 * y1; } return a / 2; }
+function ellipsePoints(e, n) { const out = [], t = e.angle * Math.PI / 180, a = e.size.width / 2, b = e.size.height / 2; for (let k = 0; k < n; k++) { const u = 2 * Math.PI * k / n; out.push(e.center.x + a * Math.cos(u) * Math.cos(t) - b * Math.sin(u) * Math.sin(t), e.center.y + a * Math.cos(u) * Math.sin(t) + b * Math.sin(u) * Math.cos(t)); } return out; }
+
+// Symmetric 3x3 eigen-decomposition (Jacobi). Returns {w:[λ], V: columns = eigenvectors}.
+function eig3(A) {
+  const a = A.map((r) => r.slice()); const V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let off = 0; for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) off += a[i][j] * a[i][j];
+    if (off < 1e-24) break;
+    for (let p = 0; p < 3; p++) for (let q = p + 1; q < 3; q++) {
+      if (Math.abs(a[p][q]) < 1e-300) continue;
+      const th = (a[q][q] - a[p][p]) / (2 * a[p][q]); const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+      const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+      for (let k = 0; k < 3; k++) { const akp = a[k][p], akq = a[k][q]; a[k][p] = c * akp - s * akq; a[k][q] = s * akp + c * akq; }
+      for (let k = 0; k < 3; k++) { const apk = a[p][k], aqk = a[q][k]; a[p][k] = c * apk - s * aqk; a[q][k] = s * apk + c * aqk; }
+      for (let k = 0; k < 3; k++) { const vkp = V[k][p], vkq = V[k][q]; V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq; }
+    }
+  }
+  return { w: [a[0][0], a[1][1], a[2][2]], V };
+}
+
+// The two surface normals (camera coordinates, pointing away from the camera) consistent with the coin's image.
+function coinNormals(e, f, cx, cy) {
+  const t = e.angle * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t);
+  const A2 = 4 / (e.size.width * e.size.width), B2 = 4 / (e.size.height * e.size.height);
+  // M = R diag(A2,B2) R^T, in camera-normalised coordinates (x = (u-cx)/f)
+  const m00 = (ct * ct * A2 + st * st * B2) * f * f, m01 = (ct * st * (A2 - B2)) * f * f, m11 = (st * st * A2 + ct * ct * B2) * f * f;
+  const x0 = (e.center.x - cx) / f, y0 = (e.center.y - cy) / f;
+  const Q = [[m00, m01, -(m00 * x0 + m01 * y0)], [m01, m11, -(m01 * x0 + m11 * y0)], [0, 0, 0]];
+  Q[2][0] = Q[0][2]; Q[2][1] = Q[1][2]; Q[2][2] = m00 * x0 * x0 + 2 * m01 * x0 * y0 + m11 * y0 * y0 - 1;
+  let { w, V } = eig3(Q);
+  if (w.filter((x) => x > 0).length === 1) w = w.map((x) => -x);
+  const idx = [0, 1, 2].sort((i, j) => w[j] - w[i]); const l1 = w[idx[0]], l2 = w[idx[1]], l3 = w[idx[2]];
+  if (!(l1 >= l2 && l2 > 0 && l3 < 0)) return [[0, 0, 1]];
+  const a1 = Math.sqrt(Math.max(0, (l1 - l2) / (l1 - l3))), a3 = Math.sqrt(Math.max(0, (l2 - l3) / (l1 - l3)));
+  const col = (k) => [V[0][idx[k]], V[1][idx[k]], V[2][idx[k]]];
+  const e1 = col(0), e3 = col(2);
+  const out = [1, -1].map((sg) => { let n = unit3([sg * a1 * e1[0] + a3 * e3[0], sg * a1 * e1[1] + a3 * e3[1], sg * a1 * e1[2] + a3 * e3[2]]); if (n[2] < 0) n = n.map((x) => -x); return n; });
+  return Math.abs(dot3(out[0], out[1])) > 0.99999 ? [out[0]] : out;
+}
+
+// Rotate the camera so it looks straight at the surface (normal n), map coin rim + item outline, scale by the coin.
+function rectify(n, f, cx, cy, rim, prodPts, coinMm, cv) {
+  const z = [0, 0, 1]; const ax = cross3(n, z); const sn = Math.hypot(...ax), c = dot3(n, z);
+  let R = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  if (sn > 1e-9) { const k = ax.map((x) => x / sn); const K = [[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]]; const K2 = mul3(K, K);
+    R = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) + sn * K[i][j] + (1 - c) * K2[i][j])); }
+  const Km = [[f, 0, cx], [0, f, cy], [0, 0, 1]], Ki = [[1 / f, 0, -cx / f], [0, 1 / f, -cy / f], [0, 0, 1]];
+  const Hm = mul3(mul3(Km, R), Ki), Hinv = mul3(mul3(Km, tr3(R)), Ki);
+  const rr = []; for (let i = 0; i < rim.length; i += 2) rr.push(...applyH(Hm, rim[i], rim[i + 1]));
+  const m = cv.matFromArray(rr.length / 2, 1, cv.CV_32FC2, rr); const e = cv.fitEllipse(m); m.delete();
+  const coinPx = (e.size.width + e.size.height) / 2; const pxPerMm = coinPx / coinMm;
+  if (!(pxPerMm > 0) || !isFinite(pxPerMm)) return null;
+  const P = []; for (let i = 0; i < prodPts.length; i += 2) { const [x, y] = applyH(Hm, prodPts[i], prodPts[i + 1]); P.push([x / pxPerMm, y / pxPerMm]); }
+  const tilt = Math.acos(Math.min(1, Math.abs(n[2]))) * 180 / Math.PI;
+  return { n, P, pxPerMm, coinPx, tilt, Hinv: [[Hinv[0][0] , Hinv[0][1], Hinv[0][2]], Hinv[1], Hinv[2]] };
+}
+
+// Straight-edged item (book, box, wallet): after a correct correction its corners are ~90°.
+function planeCheck(cv, P, garmentLike) {
+  if (garmentLike) return { status: 'n/a', maxDev: 0 };
+  const m = cv.matFromArray(P.length, 1, cv.CV_32FC2, P.flat()); const hull = new cv.Mat(); cv.convexHull(m, hull);
+  const peri = cv.arcLength(hull, true); const ap = new cv.Mat(); cv.approxPolyDP(hull, ap, 0.02 * peri, true);
+  const q = []; for (let i = 0; i < ap.rows; i++) q.push([ap.data32F[2 * i], ap.data32F[2 * i + 1]]);
+  m.delete(); hull.delete(); ap.delete();
+  if (q.length !== 4) return { status: 'n/a', maxDev: 0 };
+  let maxDev = 0;
+  for (let i = 0; i < 4; i++) { const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4]; const u = [a[0] - b[0], a[1] - b[1]], v = [c[0] - b[0], c[1] - b[1]];
+    const ang = Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180 / Math.PI; maxDev = Math.max(maxDev, Math.abs(ang - 90)); }
+  return { status: maxDev > 6 ? 'fail' : 'pass', maxDev };
 }

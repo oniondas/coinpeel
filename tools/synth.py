@@ -23,6 +23,34 @@ def surface(w, h, kind):
     img += np.random.default_rng(1).normal(0, 3, img.shape)
     return img
 
+def camera_shot(img, ppm, ext_mm, tilt, azim, f_rel=0.75, pad=60):
+    """Photograph the flat world image (ppm px per mm) with a pinhole camera that looks at the scene centre,
+    tilted `tilt` deg from the surface normal towards azimuth `azim`. Returns (image, gravity in camera coords)."""
+    Hp, Wp = img.shape[:2]
+    x0, y0 = ext_mm.min(0) - pad; x1, y1 = ext_mm.max(0) + pad
+    OW, OH = (2000, 1500) if (x1 - x0) >= (y1 - y0) else (1500, 2000)
+    f = f_rel * max(OW, OH)
+    target = np.array([(x0 + x1) / 2, (y0 + y1) / 2, 0.0])
+    d = np.array([math.sin(math.radians(tilt)) * math.cos(azim), math.sin(math.radians(tilt)) * math.sin(azim), math.cos(math.radians(tilt))])
+    def cam(D):
+        C = target + D * d; z = target - C; z /= np.linalg.norm(z)
+        xr = np.cross(z, [0, 1, 0]) if abs(z[1]) < 0.99 else np.array([1.0, 0, 0]); xr /= np.linalg.norm(xr)
+        if xr[0] < 0: xr = -xr
+        return np.stack([xr, np.cross(z, xr), z]), C
+    def proj(Rm, C, P): Xc = (P - C) @ Rm.T; return np.stack([f * Xc[:, 0] / Xc[:, 2] + OW / 2, f * Xc[:, 1] / Xc[:, 2] + OH / 2], 1)
+    corners = np.array([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]])
+    lo, hi = 50.0, 50000.0
+    for _ in range(50):
+        D = (lo + hi) / 2; Rm, C = cam(D); q = proj(Rm, C, corners)
+        if q[:, 0].min() < 8 or q[:, 1].min() < 8 or q[:, 0].max() > OW - 8 or q[:, 1].max() > OH - 8: lo = D
+        else: hi = D
+    Rm, C = cam(hi)
+    src = np.float32([[0, 0], [Wp, 0], [Wp, Hp], [0, Hp]])
+    dst = np.float32(proj(Rm, C, np.array([[0, 0, 0], [Wp / ppm, 0, 0], [Wp / ppm, Hp / ppm, 0], [0, Hp / ppm, 0]])))
+    out = cv2.warpPerspective(img, cv2.getPerspectiveTransform(src, dst), (OW, OH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    sensor = [round(float(x), 4) for x in Rm @ np.array([0, 0, -1.0])]
+    return out, sensor
+
 def garment(L, Wd, kind):  # outline in mm, origin top-left of bbox
     if kind == 'tshirt':
         sl = Wd * 0.38
@@ -48,9 +76,10 @@ def scene(i, spec=None):
     if Wd > L: L, Wd = Wd, L
     poly, body = garment(L, Wd, kind) if kind in ('tshirt', 'kurta') else garment(L, Wd, 'rect')
     pw, ph = poly[:, 0].max(), poly[:, 1].max()
-    margin = max(pw, ph) * 0.22 + 60
+    m0 = max(pw, ph) * 0.22 + 60                      # gap between item and coin
+    margin = max(pw, ph) * 0.6 + 150                  # plenty of floor around, so tilted views never see the edge
     world_w, world_h = pw + 2 * margin + 80, ph + 2 * margin
-    ppm = 2600 / max(world_w, world_h) * rng.uniform(0.95, 1.0)  # ~ 12 MP phone, downscaled
+    ppm = 2600 / (max(pw, ph) + 2 * m0 + 80) * rng.uniform(0.95, 1.0)  # ~ 12 MP phone, downscaled
     Wp, Hp = int(world_w * ppm), int(world_h * ppm)
     img = surface(Wp, Hp, surf)
     col = np.array(spec.get('rgb') or rng.choice([[40, 60, 140], [180, 40, 50], [30, 120, 70], [230, 200, 60], [25, 25, 30], [200, 120, 160], [240, 240, 240] if surf != 'sheet' else [70, 70, 160]]), np.float32)
@@ -62,9 +91,9 @@ def scene(i, spec=None):
     def poly_fill(dst, P, colr): cv2.fillPoly(dst, [np.round(P * 16).astype(np.int32)], colr, lineType=cv2.LINE_AA, shift=SH)
     # soft cast shadow: multiplicative darkening, blurred, offset a few px (desk lamp / window light)
     shade = np.zeros(img.shape[:2], np.float32); poly_fill(shade, pts + 5, 1.0)
-    cx, cy = (world_w - 45) * ppm, rng.uniform(0.2, 0.8) * world_h * ppm
+    cx, cy = (margin + pw + m0 + 35) * ppm, (margin - m0 + rng.uniform(0.2, 0.8) * (ph + 2 * m0)) * ppm
     r = 13.5 * ppm
-    cv2.circle(shade, (int(round((cx + 2) * 16)), int(round((cy + 2) * 16))), int(round(r * 16)), 1.0, -1, cv2.LINE_AA, SH)
+    if not spec.get('nocoin'): cv2.circle(shade, (int(round((cx + 2) * 16)), int(round((cy + 2) * 16))), int(round(r * 16)), 1.0, -1, cv2.LINE_AA, SH)
     shade = cv2.GaussianBlur(shade, (0, 0), 3)
     img *= (1 - 0.22 * shade)[..., None]
     poly_fill(img, pts, col.tolist())
@@ -77,25 +106,19 @@ def scene(i, spec=None):
         img[m > 0] += streak[m > 0, None]
     # coin: bimetallic ₹10, 27 mm, beside the item
     C16 = (int(round(cx * 16)), int(round(cy * 16)))
-    cv2.circle(img, C16, int(round(r * 16)), (200, 165, 95), -1, cv2.LINE_AA, SH)        # brass outer ring
-    cv2.circle(img, C16, int(round(r * 0.68 * 16)), (190, 192, 196), -1, cv2.LINE_AA, SH)  # steel centre
+    if not spec.get('nocoin'):
+        cv2.circle(img, C16, int(round(r * 16)), (200, 165, 95), -1, cv2.LINE_AA, SH)        # brass outer ring
+        cv2.circle(img, C16, int(round(r * 0.68 * 16)), (190, 192, 196), -1, cv2.LINE_AA, SH)  # steel centre
     img = np.clip(img, 0, 255).astype(np.uint8)
-    # tilted camera: homography that foreshortens one axis
+    # phone camera: a real pinhole camera (near parts look bigger), optical axis tilted `tilt` deg from straight down
     tilt = spec.get('tilt', rng.uniform(0, 14))
-    t = math.radians(tilt); dirn = rng.uniform(0, math.pi)
-    k = math.cos(t)
-    src = np.float32([[0, 0], [Wp, 0], [Wp, Hp], [0, Hp]])
-    C = np.array([Wp / 2, Hp / 2]); u = np.array([math.cos(dirn), math.sin(dirn)])
-    dst = np.float32([C + (p - C) - u * (np.dot(p - C, u) * (1 - k)) for p in src])
-    persp = rng.uniform(0, 0.03)
-    dst += np.float32([[0, 0], [0, 0], [persp * Wp, 0], [-persp * Wp, 0]])
-    Hm = cv2.getPerspectiveTransform(src, dst)
-    out = cv2.warpPerspective(img, Hm, (Wp, Hp), borderMode=cv2.BORDER_REPLICATE)
+    ext = np.vstack([pts / ppm, [[cx / ppm + d, cy / ppm + e] for d, e in ((20, 0), (-20, 0), (0, 20), (0, -20))]])
+    out, sensor = camera_shot(img, ppm, ext, tilt, rng.uniform(0, 2 * math.pi), spec.get('f_rel', 0.75))
     out = cv2.GaussianBlur(out, (3, 3), 0.8)
     name = spec.get('name') or f'synth_{i:02d}_{kind}.jpg'
     out_dir = spec.get('out') or OUT; os.makedirs(out_dir, exist_ok=True)
     cv2.imwrite(os.path.join(out_dir, name), cv2.cvtColor(out, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 88])
-    truth = dict(file=name, kind=kind, surface=surf, length_cm=round(L / 10, 1), width_cm=round(Wd / 10, 1), tilt_deg=round(tilt, 1),
+    truth = dict(file=name, kind=kind, surface=surf, length_cm=round(L / 10, 1), width_cm=round(Wd / 10, 1), tilt_deg=round(tilt, 1), sensor=sensor,
                  body_width_cm=round(float(body) / 10, 1) if kind in ('tshirt', 'kurta') else None, rgb=[int(x) for x in col])
     if kind in ('tshirt', 'kurta'):
         # bbox of the whole garment incl. sleeves

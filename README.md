@@ -33,10 +33,17 @@ A ₹10 coin is exactly 27 mm, so it turns any top-down photo into a ruler.
 - Background model from the photo border (with a lighting-gradient fit), so it works on a floor, bedsheet or table.
 - Cast-shadow suppression (darker, same hue = shadow, not object).
 - **Sub-pixel coin rim**: 180 rays find the sharpest metal edge, then a robust ellipse refit.
-- **Tilt correction**: the coin's ellipse shows how the phone was tilted; the item outline is un-squashed along that axis.
+- **Full perspective correction (0–45° phone tilt)**: a circle seen at an angle is an ellipse, so the coin's ellipse gives the
+  surface plane's 3D orientation (conic → two candidate normals). The phone's gravity sensor picks the right one and, when the
+  two agree, sharpens it. The photo is then un-warped with a homography (H = K·R·K⁻¹), not just stretched along one axis.
+- **Camera that helps**: live tilt hint, and it auto-shoots when the phone has been level within 3° for 0.7 s.
+- **Anti-cheat**: the coin measures the surface, the sensor measures gravity. If they disagree by more than 10° the surface is sloped
+  (flag `not_level`). Straight-edged items must have right-angle corners after correction, else the coin is not on the same plane
+  (`plane_mismatch`, e.g. a propped coin). The tilt, method and flags are hashed into the Proof of Measure.
+- **Honest error bar**: rim noise + focal-length uncertainty + ambiguity + direction noise, computed per photo.
 - Minimum-area rectangle → length × width; a width profile along the garment → **flat chest width** away from the sleeves → size.
 - Colour from the pixels (median CIE-Lab of the eroded item mask), plus a shine measure.
-- **Quality gate** in under 1 s: no coin, blurry, tilted > 20°, busy background, item cut off → a plain retake instruction.
+- **Quality gate** in under 1 s: no coin, blurry, tilted > 50°, busy background, item cut off → a plain retake instruction.
 
 ### 2 · One sentence (`js/claims.js`)
 Speak or type in **Hindi, English, Hinglish or Bengali** ("यह शुद्ध रेशम का दुपट्टा है, दो मीटर, साइज़ XL, 450 रुपये").
@@ -68,20 +75,37 @@ product link and QR. Editing any number breaks the code.
 
 | Test | Result |
 |---|---|
-| Synthetic bench, 24 scenes (books, wallets, boxes, scarves, t-shirts, kurtas; 3 surfaces; 0–14° tilt; perspective; soft shadows) | **24/24 measured, median error 1.24 %, p90 2.30 %, max 3.55 %** |
-| Demo scenes (6) | 6/6, median 1.9 % |
-| Quality gate (tilted 32°, blurred, no coin, busy background) | 4/4 rejected with the right retake message |
-| Automated tests (`npm test`) | 22/22 pass (parser, verifier, size chart, doorstep compare, measurement, gate) |
+| Synthetic bench, 24 scenes (books, wallets, boxes, scarves, t-shirts, kurtas; 3 surfaces; 0–14° tilt; pinhole camera; soft shadows) | **22/24 measured (2 refused: item cut off), median error 0.58 %, p90 1.44 %, max 2.08 %** |
+| Tilt bench, 60 true-perspective scenes, phone tilted 0–45° (table below) | **with gyro: median 0.55–1.06 % at every tilt, max 2.55 %** |
+| Demo scenes (6) | 6/6, median 1.15 %, max 1.63 % |
+| Cheat scenes (sloped table, propped coin ×2, raised coin) | 3/4 caught (`not_level` / `plane_mismatch`); a coin raised flat on a stack is not detectable from one photo |
+| Quality gate (tilted 60°, blurred, no coin, busy background) | 4/4 rejected with the right retake message |
+| Trained garment classifier (logistic head on CLIP embeddings, 10 classes, 3,200 catalogue photos) | 87.7 % test accuracy; on 8 shared classes 86.7 % vs 62.2 % zero-shot (kurta 73 % vs 0 %) |
+| Automated tests (`npm test`) | 45/45 pass (parser, verifier, size chart, doorstep compare, measurement, tilt, cheat, gate) |
 | Measure time | ~0.8–1.4 s for a 2000 px photo (one cloud CPU core) |
 | On-device Peel | ~0.2 s per crop on a cloud CPU, after a one-time model download (~90 MB, cached) |
 | Category sanity check on 32 small (60×80 px) catalogue photos | bags 4/4, wallets 3/4, t-shirts 3/4, shirts 3/4, dresses 3/4, scarves 3/4, dupattas 1/4 (read as dress), kurtas read as "dress" (same garment family, accepted) |
+
+**Error by phone tilt** (60 pinhole-camera scenes, 6 item types per tilt; "before" = the earlier one-axis un-squash):
+
+| Tilt | Before: measured / median / max | After, with gyro | After, no gyro (laptop upload) |
+|---|---|---|---|
+| 0° | 6/6 · 1.16 % · 2.34 % | 6/6 · 1.00 % · 2.11 % | 6/6 · 1.02 % · 2.69 % |
+| 10° | 4/6 · 7.37 % · 17.4 % | 6/6 · 0.65 % · 2.55 % | 6/6 · 0.20 % · 4.68 % |
+| 20° | 1/6 · 17.9 % | 5/6 · 0.64 % · 1.47 % | 5/6 · 1.47 % · 20.1 % (inside its error bar) |
+| 30° | 0/6 | 6/6 · 0.73 % · 2.26 % | 6/6 · 0.99 % · 4.93 % |
+| 40° | 0/6 | 5/6 · 0.83 % · 1.60 % | 5/6 · 14.4 % (wide bar) |
+| 45° | 0/6 | 4/6 · 0.55 % · 1.15 % | 4/6 · 1.15 % · 26.4 % (wide bar) |
+
+Without the gyro a single ellipse has two mirror-image solutions; past ~30° the app can't always tell them apart, so it says so
+with a wider error bar and a `tilt_ambiguous` flag instead of guessing. Every 5° step is in `tools/bench_tilt.mjs`.
 
 The test photos are synthetic scenes rendered with known sizes (`tools/synth.py`). A real-photo check
 with a tape measure is the next step; `tools/bench.mjs` runs on any folder with a `truth.json`.
 
 **Known limits:** it is for flat-lay items (3D items such as shoes and bottles are next, with two photos). From a photo, fabric
 purity can't be proven, only contradicted, so "pure silk" asks for a Silk Mark close-up instead of being trusted. The Proof of Measure
-is tamper-evident (a hash). Server-side signing is the production step.
+is tamper-evident (a hash). The phone's sensor axes are standard W3C DeviceOrientation; the app only trusts them when they agree with the coin, but a real-phone check is still to do. The garment-classifier training photos (Kaggle/HF fashion-product-images) need a licence check before commercial use. Server-side signing is the production step.
 
 ## Cost per listing
 

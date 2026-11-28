@@ -6,6 +6,11 @@
   "length_cm": 62.0,
   "width_cm": 21.0,
   "tilt_deg": 6,
+  "sensor": [
+   0.0977,
+   -0.0371,
+   0.9945
+  ],
   "body_width_cm": null,
   "rgb": [
    178,
@@ -20,6 +25,11 @@
   "length_cm": 104.0,
   "width_cm": 104.0,
   "tilt_deg": 4,
+  "sensor": [
+   0.0325,
+   0.0617,
+   0.9976
+  ],
   "body_width_cm": 49.5,
   "rgb": [
    42,
@@ -34,6 +44,11 @@
   "length_cm": 101.0,
   "width_cm": 97.0,
   "tilt_deg": 8,
+  "sensor": [
+   0.1377,
+   0.0205,
+   0.9903
+  ],
   "body_width_cm": 46.2,
   "rgb": [
    44,
@@ -48,6 +63,11 @@
   "length_cm": 104.4,
   "width_cm": 104.0,
   "tilt_deg": 5,
+  "sensor": [
+   0.0353,
+   0.0797,
+   0.9962
+  ],
   "body_width_cm": 49.7,
   "rgb": [
    40,
@@ -62,6 +82,11 @@
   "length_cm": 88.9,
   "width_cm": 70.0,
   "tilt_deg": 3,
+  "sensor": [
+   0.0487,
+   -0.0191,
+   0.9986
+  ],
   "body_width_cm": 50.5,
   "rgb": [
    30,
@@ -76,6 +101,11 @@
   "length_cm": 23.4,
   "width_cm": 15.3,
   "tilt_deg": 10,
+  "sensor": [
+   -0.0542,
+   -0.165,
+   0.9848
+  ],
   "body_width_cm": null,
   "rgb": [
    230,

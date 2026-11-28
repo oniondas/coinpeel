@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>embed</title>
+<script type="module">
+// Embeds training photos with the exact CLIP build the app ships, so the trained head sees the same numbers on phones.
+import { loadPeel, peel } from '../../js/peel.js?v=3';
+window.embedAll = async (files, root) => {
+  await loadPeel(); const out = [];
+  for (const f of files) {
+    try {
+      const img = new Image(); img.src = root + f; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0);
+      const r = await peel(c); out.push({ f, e: r.embed.map((x) => +x.toFixed(5)), zs: r.category.label });
+    } catch (e) { out.push({ f, err: String(e) }); }
+  }
+  return out;
+};
+window.ready = true;
+</script>

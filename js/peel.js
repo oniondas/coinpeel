@@ -24,7 +24,7 @@ export const GROUPS = {
   },
 };
 
-let tf = null, proc = null, vision = null, textEmb = null;
+let tf = null, proc = null, vision = null, textEmb = null, head = null;
 export const peelState = { status: 'idle', progress: 0, ms: null, backend: null };
 
 // One shared load: the app prefetches while the seller is speaking, and Check simply joins it.
@@ -46,8 +46,27 @@ async function doLoad(onProgress) {
   try { vision = await tf.CLIPVisionModelWithProjection.from_pretrained(MODEL, { dtype: 'q8', device: device === 'webgpu' ? 'wasm' : device, progress_callback }); }
   catch (e) { vision = await tf.CLIPVisionModelWithProjection.from_pretrained(MODEL, { dtype: 'q8', device: 'wasm', progress_callback }); }
   textEmb = await loadLabelEmbeddings(progress_callback);
+  head = await loadHead();
   peelState.status = 'ready';
   return true;
+}
+
+// Trained head (tools/train): a 10-class garment classifier on top of the same CLIP features, trained on
+// Indian catalogue photos. It only takes over when zero-shot CLIP already says "fashion item".
+async function loadHead() {
+  try { const r = await fetch(new URL('./head.json', import.meta.url)); if (r.ok) { const j = await r.json(); if (j.model === MODEL) return j; } } catch (_) { /* optional */ }
+  return null;
+}
+const FASHION = new Set(['kurta', 'tshirt', 'shirt', 'saree', 'scarf', 'dress', 'bag', 'wallet']);
+function applyHead(v, zeroShot) {
+  const zsTop = zeroShot.all; const pF = zsTop.filter((p) => FASHION.has(p.label)).reduce((a, p) => a + p.score, 0);
+  if (!head || pF < 0.5) return null;
+  const z = v.map((x, i) => (x - head.mu[i]) * head.scale);
+  const logits = head.W.map((row, k) => row.reduce((s, w, i) => s + w * z[i], head.b[k]));
+  const mx = Math.max(...logits); const ex = logits.map((l) => Math.exp(l - mx)); const sum = ex.reduce((a, b) => a + b, 0);
+  const probs = head.classes.map((k, i) => ({ label: k, score: ex[i] / sum })).sort((a, b) => b.score - a.score);
+  if (probs[0].score < 0.6) return null; // unsure (e.g. a flat-lay unlike catalogue photos): keep plain CLIP
+  return { label: probs[0].label, score: +probs[0].score.toFixed(3), top: probs.slice(0, 3), by: 'trained head' };
 }
 
 // Label embeddings are precomputed once (tools/labels.html) and shipped as JSON, so the phone downloads
@@ -83,8 +102,10 @@ export async function peel(canvas) {
     const logits = list.map(({ e }) => 100 * e.reduce((s, x, i) => s + x * v[i], 0));
     const mx = Math.max(...logits); const ex = logits.map((l) => Math.exp(l - mx)); const sum = ex.reduce((a, b) => a + b, 0);
     const probs = list.map(({ k }, i) => ({ label: k, score: ex[i] / sum })).sort((a, b) => b.score - a.score);
-    res[g] = { label: probs[0].label, score: +probs[0].score.toFixed(3), top: probs.slice(0, 3) };
+    res[g] = { label: probs[0].label, score: +probs[0].score.toFixed(3), top: probs.slice(0, 3), all: probs };
   }
+  const h = applyHead(v, res.category); if (h) { res.categoryZeroShot = res.category; res.category = h; }
+  res.embed = v; // kept for the trained head and for offline training (tools/train)
   res.ms = Math.round(performance.now() - t0); peelState.ms = res.ms; res.engine = 'CLIP ViT-B/32 · on-device';
   return res;
 }

@@ -1,0 +1,74 @@
+[
+ {
+  "file": "sloped_surface_book.jpg",
+  "kind": "book",
+  "tilt_deg": 12,
+  "f_rel": 0.75,
+  "sensor": [
+   0.4459,
+   -0.055,
+   0.8934
+  ],
+  "surface_tilt": 15,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 24.3,
+  "width_cm": 16.6,
+  "body_width_cm": null,
+  "expect": "ok_sloped"
+ },
+ {
+  "file": "propped_coin_book.jpg",
+  "kind": "book",
+  "tilt_deg": 0,
+  "f_rel": 0.75,
+  "sensor": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 35,
+  "coin_raise": 1.0,
+  "length_cm": 26.7,
+  "width_cm": 17.0,
+  "body_width_cm": null,
+  "expect": "plane_mismatch"
+ },
+ {
+  "file": "propped_coin_kurta.jpg",
+  "kind": "kurta",
+  "tilt_deg": 0,
+  "f_rel": 0.75,
+  "sensor": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 35,
+  "coin_raise": 1.0,
+  "length_cm": 111.0,
+  "width_cm": 101.0,
+  "body_width_cm": 48.1,
+  "expect": "not_level"
+ },
+ {
+  "file": "raised_coin_book.jpg",
+  "kind": "book",
+  "tilt_deg": 0,
+  "f_rel": 0.75,
+  "sensor": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.1,
+  "length_cm": 24.3,
+  "width_cm": 18.3,
+  "body_width_cm": null,
+  "expect": "undetectable"
+ }
+]

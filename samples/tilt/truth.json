@@ -1,0 +1,172 @@
+[
+ {
+  "file": "p_500_book_t00.jpg",
+  "kind": "book",
+  "tilt_deg": 0,
+  "f_rel": 0.75,
+  "sensor": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 24.1,
+  "width_cm": 18.1,
+  "body_width_cm": null
+ },
+ {
+  "file": "p_501_wallet_t05.jpg",
+  "kind": "wallet",
+  "tilt_deg": 5,
+  "f_rel": 0.75,
+  "sensor": [
+   0.0371,
+   0.0789,
+   0.9962
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 11.3,
+  "width_cm": 8.9,
+  "body_width_cm": null
+ },
+ {
+  "file": "p_502_scarf_t10.jpg",
+  "kind": "scarf",
+  "tilt_deg": 10,
+  "f_rel": 0.75,
+  "sensor": [
+   -0.1034,
+   -0.1395,
+   0.9848
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 56.0,
+  "width_cm": 20.4,
+  "body_width_cm": null
+ },
+ {
+  "file": "p_503_tshirt_t15.jpg",
+  "kind": "tshirt",
+  "tilt_deg": 15,
+  "f_rel": 0.75,
+  "sensor": [
+   -0.1608,
+   -0.2028,
+   0.9659
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 81.5,
+  "width_cm": 69.5,
+  "body_width_cm": 46.3
+ },
+ {
+  "file": "p_504_kurta_t20.jpg",
+  "kind": "kurta",
+  "tilt_deg": 20,
+  "f_rel": 0.75,
+  "sensor": [
+   -0.3291,
+   -0.0931,
+   0.9397
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 112.8,
+  "width_cm": 107.3,
+  "body_width_cm": 51.1
+ },
+ {
+  "file": "p_505_box_t25.jpg",
+  "kind": "box",
+  "tilt_deg": 25,
+  "f_rel": 0.75,
+  "sensor": [
+   0.4221,
+   0.0204,
+   0.9063
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 20.3,
+  "width_cm": 13.7,
+  "body_width_cm": null
+ },
+ {
+  "file": "p_506_book_t30.jpg",
+  "kind": "book",
+  "tilt_deg": 30,
+  "f_rel": 0.75,
+  "sensor": [
+   0.184,
+   0.4649,
+   0.866
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 23.4,
+  "width_cm": 17.3,
+  "body_width_cm": null
+ },
+ {
+  "file": "p_507_wallet_t35.jpg",
+  "kind": "wallet",
+  "tilt_deg": 35,
+  "f_rel": 0.75,
+  "sensor": [
+   -0.0537,
+   -0.5711,
+   0.8192
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 10.0,
+  "width_cm": 8.8,
+  "body_width_cm": null
+ },
+ {
+  "file": "p_508_scarf_t40.jpg",
+  "kind": "scarf",
+  "tilt_deg": 40,
+  "f_rel": 0.75,
+  "sensor": [
+   0.5071,
+   -0.395,
+   0.766
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 57.7,
+  "width_cm": 20.1,
+  "body_width_cm": null
+ },
+ {
+  "file": "p_509_tshirt_t45.jpg",
+  "kind": "tshirt",
+  "tilt_deg": 45,
+  "f_rel": 0.75,
+  "sensor": [
+   0.6905,
+   0.1522,
+   0.7071
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 92.2,
+  "width_cm": 75.3,
+  "body_width_cm": 52.4
+ }
+]

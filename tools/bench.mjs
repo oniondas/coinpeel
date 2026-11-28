@@ -15,18 +15,18 @@ export function readImage(file) {
   return { data: new Uint8ClampedArray(raw.data.buffer), width: raw.width, height: raw.height };
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const dir = process.argv[2] || 'samples/synth';
+  const dir = process.argv[2] || 'samples/synth'; const useSensor = process.argv[3] !== 'nosensor';
   const { cv } = await loadCv();
   const truth = JSON.parse(fs.readFileSync(path.join(dir, 'truth.json'), 'utf8'));
   const errs = [], rows = [];
   for (const t of truth) {
-    const r = measure(cv, readImage(path.join(dir, t.file)), { coinMm: t.coin_mm || 27 });
+    const r = measure(cv, readImage(path.join(dir, t.file)), { coinMm: t.coin_mm || 27, ...(useSensor && t.sensor ? { gravity: t.sensor } : {}) });
     if (!r.ok) { rows.push(`${t.file.padEnd(26)} FAIL ${r.gate}: ${r.reason}`); continue; }
     const eL = 100 * (r.length_cm - t.length_cm) / t.length_cm, eW = 100 * (r.width_cm - t.width_cm) / t.width_cm;
     errs.push(Math.abs(eL), Math.abs(eW));
     let extra = '';
     if (t.body_width_cm) extra = ` body ${r.body_width_cm}/${t.body_width_cm} len ${r.garment_length_cm}`;
-    rows.push(`${t.file.padEnd(26)} L ${r.length_cm}/${t.length_cm} (${eL.toFixed(1)}%)  W ${r.width_cm}/${t.width_cm} (${eW.toFixed(1)}%)  tilt ${r.tilt_deg}/${t.tilt_deg}${extra}  ${r.ms}ms`);
+    rows.push(`${t.file.padEnd(26)} L ${r.length_cm}/${t.length_cm} (${eL.toFixed(1)}%)  W ${r.width_cm}/${t.width_cm} (${eW.toFixed(1)}%)  tilt ${r.tilt_deg}/${t.tilt_deg}${extra}  ±${r.err_pct}%  ${r.ms}ms`);
   }
   errs.sort((a, b) => a - b);
   console.log(rows.join('\n'));

@@ -154,11 +154,11 @@ function renderSayings() {
   $$('#sayings button').forEach((b) => (b.onclick = () => { $('#said').value = list[+b.dataset.i]; $('#peelBtn').disabled = !S.m?.ok; }));
 }
 
-async function runMeasure(src) {
+async function runMeasure(src, gravity = null) {
   $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = `<div class="mchip"><div><b>…</b><small>measuring</small></div></div>`;
-  if (src) { const ph = await loadPhoto(src); S.photo = ph.canvas; S.img = ph.imageData; S.hash = ph.hash; S.receipt = null; S.v = null; }
+  if (src) { const ph = await loadPhoto(src); S.photo = ph.canvas; S.img = ph.imageData; S.hash = ph.hash; S.receipt = null; S.v = null; S.gravity = gravity || await sampleSensor(src); }
   const { cv } = await getCv();
-  S.m = measure(cv, S.img, { coinMm: COINS[$('#coinSel').value].mm });
+  S.m = measure(cv, S.img, { coinMm: COINS[$('#coinSel').value].mm, ...(S.gravity ? { gravity: S.gravity } : {}) });
   drawOverlay($('#ov1'), S.photo, S.m);
   if (!S.m.ok) {
     $('#mChips').innerHTML = ''; $('#gate1').innerHTML = verdictHTML('bad', t('retake'), esc(S.m.reason)); cue('bad'); say(t('retake') + '. ' + S.m.reason);
@@ -194,7 +194,7 @@ async function runPeel() {
   }
   $('#peelProg').hidden = true; $('#peelBtn').disabled = false; $('#peelOut').hidden = false;
   S.t.peel = S.peel.ms;
-  $('#aiLine').textContent = aiOk ? `On-device AI (CLIP ViT-B/32) saw: ${S.peel.category.label} ${pc(S.peel.category.score)} · ${S.peel.material.label}-look ${pc(S.peel.material.score)} · ${S.peel.pattern.label} · ${S.peel.ms} ms` : 'The AI model could not load here, so only the code checks ran.';
+  $('#aiLine').textContent = aiOk ? `On-device AI (CLIP ViT-B/32) saw: ${S.peel.category.label} ${pc(S.peel.category.score)}${S.peel.category.by ? ' (our garment model)' : ''} · ${S.peel.material.label}-look ${pc(S.peel.material.score)} · ${S.peel.pattern.label} · ${S.peel.ms} ms` : 'The AI model could not load here, so only the code checks ran.';
   reverify(true);
 }
 const pc = (x) => `${Math.round(x * 100)}%`;
@@ -226,6 +226,7 @@ function renderClaims() {
   if (c.dims_cm) row('ruler', `${c.dims_cm.join(' × ')} cm`, `${m.length_cm} × ${m.width_cm} cm`, flagBy.dim0 || flagBy.dim1);
   row('palette', c.colour || '—', `${v.colour}`, flagBy.colour, rgbCss(m));
   row('rupee', c.price ? `₹${c.price}` : '—', '', flagBy.price);
+  for (const f of v.flags.filter((x) => x.id.startsWith('m_'))) row('photo', t('photocheck'), `${m.tilt_deg}° · ${m.correction || 'coin'}`, f);
   $('#claimRows').innerHTML = rows.map((r, i) => {
     const s = r.f ? `s${r.f.sev}` : 'ok', glyph = r.f ? (r.f.sev >= 3 ? '✕' : '!') : '✓';
     return `<li class="${s}"><span class="ci">${r.swatch ? `<span class="swatch" style="background:${r.swatch};width:34px;height:34px"></span>` : icon(r.ic)}</span>
@@ -299,27 +300,57 @@ function initMic() {
 // ---------------- live camera with a coin guide and a level ----------------
 let camTarget = null, stream = null;
 function initCamera() {
-  $('#camBtn').onclick = () => openCamera((blob) => runMeasure(blob));
-  $('#camBtn2').onclick = () => openCamera((blob) => runBuyer(blob));
+  $('#camBtn').onclick = () => openCamera((blob, g) => runMeasure(blob, g));
+  $('#camBtn2').onclick = () => openCamera((blob, g) => runBuyer(blob, g));
   $('#camClose').onclick = closeCamera;
-  $('#shutter').onclick = async () => {
-    const v = $('#camV'); const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); const cb = camTarget; closeCamera(); cb?.(blob);
-  };
+  $('#shutter').onclick = () => shoot();
+}
+// Sample photos are simulated camera shots: their truth.json carries the level-sensor reading the camera would record.
+let sampleTruth = null;
+async function sampleSensor(src) {
+  if (typeof src !== 'string' || !src.startsWith('samples/demo/')) return null;
+  try { sampleTruth = sampleTruth || await (await fetch('samples/demo/truth.json')).json(); } catch (_) { return null; }
+  return sampleTruth.find((t) => src.endsWith(t.file))?.sensor || null;
+}
+// Phone level sensor -> which way is down, in the camera's own coordinates (x right, y down, z out of the back lens).
+// W3C DeviceOrientation: beta = front-back tilt, gamma = left-right tilt. The measurement only uses this when it agrees
+// with the coin, so a wrong reading can never make a size worse: it falls back to the coin.
+let ori = null, levelSince = 0, shooting = false;
+function gravityFromOri(o) {
+  if (!o || o.beta == null || o.gamma == null) return null;
+  const b = o.beta * Math.PI / 180, g = o.gamma * Math.PI / 180;
+  let v = [Math.sin(g) * Math.cos(b), Math.sin(b), Math.cos(g) * Math.cos(b)];
+  const a = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180; // landscape: rotate into the image frame
+  if (a) v = [v[0] * Math.cos(a) + v[1] * Math.sin(a), -v[0] * Math.sin(a) + v[1] * Math.cos(a), v[2]];
+  return v;
+}
+async function shoot() {
+  if (shooting) return; shooting = true;
+  const v = $('#camV'); const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+  const g = gravityFromOri(ori);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); const cb = camTarget; closeCamera(); shooting = false; cb?.(blob, g);
 }
 async function openCamera(cb) {
   if (!navigator.mediaDevices?.getUserMedia) { $('#photoIn').click(); return; }
+  try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (_) { /* level sensor optional */ }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false });
   } catch (_) { (location.hash.startsWith('#sell') || !location.hash ? $('#photoIn') : $('#buyerIn')).click(); return; }
-  camTarget = cb; $('#cam').hidden = false; const v = $('#camV'); v.srcObject = stream; await v.play();
+  camTarget = cb; ori = null; levelSince = 0; $('#cam').hidden = false; const v = $('#camV'); v.srcObject = stream; await v.play();
   $('#camHint').textContent = t('s1'); say(t('s1say'));
-  // level bubble from device tilt: green when the phone is flat
   window.addEventListener('deviceorientation', onTilt);
 }
+// Level bubble + auto-shoot: hold the phone flat (within 3°) for 0.7 s and the photo takes itself.
 function onTilt(e) {
-  const bx = Math.max(-15, Math.min(15, e.gamma || 0)), by = Math.max(-15, Math.min(15, e.beta || 0)); const flat = Math.abs(bx) < 6 && Math.abs(by) < 6;
-  const d = $('#tiltDot'); d.style.setProperty('--tx', `${bx}px`); d.style.setProperty('--ty', `${by}px`); d.style.setProperty('--tc', flat ? '#5f5' : '#ffb15a');
+  ori = { beta: e.beta, gamma: e.gamma };
+  const bx = Math.max(-15, Math.min(15, e.gamma || 0)), by = Math.max(-15, Math.min(15, e.beta || 0));
+  const tilt = Math.hypot(e.beta || 0, e.gamma || 0), flat = tilt < 3;
+  const d = $('#tiltDot'); d.style.setProperty('--tx', `${bx}px`); d.style.setProperty('--ty', `${by}px`); d.style.setProperty('--tc', flat ? '#5f5' : tilt < 10 ? '#ffd27a' : '#ff7a5c');
+  $('#camHint').textContent = flat ? t('level') : tilt < 10 ? t('almost') : t('s1');
+  const now2 = performance.now();
+  if (!flat) { levelSince = 0; return; }
+  if (!levelSince) levelSince = now2;
+  else if (now2 - levelSince > 700 && !shooting && stream) { cue('ok'); shoot(); }
 }
 function closeCamera() { stream?.getTracks().forEach((tr) => tr.stop()); stream = null; $('#cam').hidden = true; window.removeEventListener('deviceorientation', onTilt); }
 
@@ -336,8 +367,8 @@ function ledger() {
 // ---------------- BUYER: product, Fit Twin, Doorstep ----------------
 const B = { receipt: null, mode: 'fit' };
 async function demoReceipt() {
-  const { cv } = await getCv(); const ph = await loadPhoto('samples/demo/kurta_indigo.jpg');
-  const m = measure(cv, ph.imageData, { coinMm: 27 });
+  const { cv } = await getCv(); const ph = await loadPhoto('samples/demo/kurta_indigo.jpg'); const g = await sampleSensor('samples/demo/kurta_indigo.jpg');
+  const m = measure(cv, ph.imageData, { coinMm: 27, ...(g ? { gravity: g } : {}) });
   const claims = parseClaims('Indigo cotton kurta, size M, 3 pieces, Rs 699');
   const v = verify({ claims, m, peel: null }); const listing = buildListing({ claims, m, v, peel: null });
   return makeReceipt({ m, listing, photoHash: ph.hash, coinLabel: '₹10 coin' });
@@ -382,10 +413,11 @@ function alignOutline(o) {
   if (spread(bot) > spread(top)) pts = pts.map(([x, y]) => [x, -y]);
   return pts;
 }
-async function runBuyer(src) {
+async function runBuyer(src, gravity = null) {
   $('#stage2').hidden = false; $('#gate2').innerHTML = ''; $('#bChips').innerHTML = `<div class="mchip"><div><b>…</b><small>measuring</small></div></div>`; $('#bResult').innerHTML = '';
   const ph = await loadPhoto(src); const { cv } = await getCv();
-  const m = measure(cv, ph.imageData, { coinMm: 27 }); drawOverlay($('#ov2'), ph.canvas, m);
+  const g = gravity || await sampleSensor(src);
+  const m = measure(cv, ph.imageData, { coinMm: 27, ...(g ? { gravity: g } : {}) }); drawOverlay($('#ov2'), ph.canvas, m);
   if (!m.ok) { $('#bChips').innerHTML = ''; $('#gate2').innerHTML = verdictHTML('bad', t('retake'), esc(m.reason)); cue('bad'); say(t('retake')); return; }
   $('#bChips').innerHTML = chipsFor(m);
   const r = B.receipt; const door = B.mode === 'door'; const cmp = compareToReceipt(r, m, door ? 'doorstep' : 'fit');
@@ -397,7 +429,7 @@ async function runBuyer(src) {
     <p class="muted small">navy = listing · orange = ${door ? 'delivered' : 'yours'} · tolerance ±${cmp.tol ?? '—'}%</p>${svg}`;
   cue(lv); say(head);
 }
-function outlineMm(m) { const p = m.overlay.product, s = m.px_per_mm, pts = []; const step = Math.max(1, Math.floor(p.length / 2 / 48)); for (let i = 0; i < p.length; i += 2 * step) pts.push([p[i] / s, p[i + 1] / s]); return pts; }
+function outlineMm(m) { if (m.outline_mm) return m.outline_mm; const p = m.overlay.product, s = m.px_per_mm, pts = []; const step = Math.max(1, Math.floor(p.length / 2 / 48)); for (let i = 0; i < p.length; i += 2 * step) pts.push([p[i] / s, p[i + 1] / s]); return pts; }
 $('#buyerIn').addEventListener('change', (e) => e.target.files[0] && runBuyer(e.target.files[0]));
 
 // ---------------- router (plain #names: #sell, #fit, #door, #p-<receipt>) ----------------

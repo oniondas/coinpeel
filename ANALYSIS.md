@@ -75,6 +75,13 @@ Capping photos at 1600 px instead of 2000 px made measuring about 35 % faster wi
 But the error bar grows when the coin covers fewer pixels, and the doorstep check then missed a kurta that was 3 cm too narrow
 (tolerance went from ±4.8 % to ±6 %). We kept 2000 px. Catching the wrong item matters more than one second.
 
+### Tilt: accuracy we recovered instead of refusing
+The old method refused most photos past 10° and was 5–18 % off when it didn't. Now the coin ellipse gives the surface plane
+(two mirror solutions), the gyro picks one, and the whole photo is un-warped with a homography. With the gyro the median error
+is 0.55–1.06 % at every tilt from 0° to 45° (60 scenes). The extra cost is one 3×3 eigen-solve and one warp of the outline: under 5 ms.
+Cheat checks reuse the same numbers for free: coin plane vs gravity (sloped table) and right-angle corners after correction
+(coin not on the item's plane).
+
 ## 3 · Cost
 
 Assumptions: ₹88 per US$ (rounded); provider list prices as of Nov 2026 (Gemini 2.5 Flash-Lite $0.10 / $0.40 per million input / output tokens;
@@ -125,6 +132,7 @@ The buyer-side Doorstep check also protects honest sellers from false "wrong ite
 ## 5 · What would make it better next
 
 1. A real-phone benchmark with a tape measure (the tool is ready: `tools/bench.mjs` on any folder with `truth.json`).
-2. A smaller image model for low-end phones and mobile data.
+2. A smaller image model for low-end phones and mobile data. A trained 10-class head on CLIP embeddings already lifts garment category accuracy from 62 % to 87 % (48 KB, ₹0, 0 ms extra).
+2b. Verify the phone sensor axes on real iOS and Android phones (the app falls back to the coin when they disagree).
 3. Server-side signing of receipts, so a platform can trust a CP code without trusting the phone.
 4. Two-photo mode for 3D items (shoes, bottles).

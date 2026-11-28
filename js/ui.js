@@ -14,7 +14,7 @@ export const T = {
     door: 'सामान सही आया?', doorsay: 'आया हुआ सामान फैलाओ, बगल में सिक्का रखो, फोटो लो।',
     doorok: 'सही सामान आया है', doorbad: 'गलत सामान आया है। वापस करो।',
     retake: 'फिर से फोटो लो', camera: 'फोटो लो', gallery: 'गैलरी', speak: 'बोलो', check: 'जाँचो', fixall: 'सब ठीक करो', publish: 'बेचो', next: 'आगे',
-    measured: 'नाप', said: 'आपने कहा', found: 'फोटो में', try: 'देखो कैसे', listening: 'सुन रहे हैं…',
+    measured: 'नाप', said: 'आपने कहा', found: 'फोटो में', try: 'देखो कैसे', listening: 'सुन रहे हैं…', level: 'सीधा है, फोटो ले रहे हैं', photocheck: 'फोटो जाँच', almost: 'थोड़ा और सीधा रखो',
   },
   en: {
     s1: 'Coin down, take a photo', s1say: 'Lay the item flat. Put a ten rupee coin next to it. Take the photo from straight above.',
@@ -26,7 +26,7 @@ export const T = {
     door: 'Right item delivered?', doorsay: 'Lay the delivered item flat, put the coin next to it, take a photo.',
     doorok: 'The right item arrived', doorbad: 'Wrong item. Return it.',
     retake: 'Take the photo again', camera: 'Take photo', gallery: 'Gallery', speak: 'Speak', check: 'Check', fixall: 'Fix all', publish: 'Sell', next: 'Next',
-    measured: 'Measured', said: 'You said', found: 'Photo says', try: 'Show me', listening: 'Listening…',
+    measured: 'Measured', said: 'You said', found: 'Photo says', try: 'Show me', listening: 'Listening…', level: 'Level: taking the photo', photocheck: 'Photo check', almost: 'Hold it a little flatter',
   },
   bn: {
     s1: 'কয়েন রাখো, ছবি তোলো', s1say: 'জিনিসটা মেঝেতে ছড়িয়ে রাখো। পাশে দশ টাকার কয়েন রাখো। উপর থেকে ছবি তোলো।',
@@ -38,7 +38,7 @@ export const T = {
     door: 'ঠিক জিনিস এসেছে?', doorsay: 'যে জিনিস এসেছে সেটা ছড়িয়ে রাখো, পাশে কয়েন রাখো, ছবি তোলো।',
     doorok: 'ঠিক জিনিস এসেছে', doorbad: 'ভুল জিনিস এসেছে। ফেরত দাও।',
     retake: 'আবার ছবি তোলো', camera: 'ছবি তোলো', gallery: 'গ্যালারি', speak: 'বলো', check: 'যাচাই', fixall: 'সব ঠিক করো', publish: 'বিক্রি', next: 'এগিয়ে',
-    measured: 'মাপ', said: 'তুমি বললে', found: 'ছবিতে', try: 'দেখাও', listening: 'শুনছি…',
+    measured: 'মাপ', said: 'তুমি বললে', found: 'ছবিতে', try: 'দেখাও', listening: 'শুনছি…', level: 'সোজা আছে, ছবি তোলা হচ্ছে', photocheck: 'ছবি যাচাই', almost: 'আরেকটু সোজা ধরো',
   },
 };
 

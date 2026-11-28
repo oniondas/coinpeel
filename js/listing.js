@@ -41,7 +41,9 @@ export async function makeReceipt({ m, listing, photoHash, coinLabel }) {
   const outline = simplifyOutline(m);
   const r = { v: 1, t: Math.floor(Date.now() / 1000), c: coinLabel || '₹10', L: m.length_cm, W: m.width_cm, B: m.body_width_cm, GL: m.garment_length_cm, g: listing.size ? 1 : 0,
     e: m.err_pct, col: m.colour_lab.map((x) => Math.round(x)), cat: listing.cat, ti: listing.titleEn, th: listing.titleHi, p: listing.price, s: listing.size || null,
-    mat: listing.material, ph: photoHash.slice(0, 16), o: outline };
+    mat: listing.material, ph: photoHash.slice(0, 16), o: outline,
+    // how the photo was corrected, and the anti-cheat checks, are part of what the code signs
+    q: { tilt: m.tilt_deg, how: m.correction || 'coin', plane: m.same_plane || 'n/a', level: m.level_gap_deg ?? null, flags: (m.flags || []).map((f) => f.id) } };
   r.code = await codeOf(r);
   return r;
 }
@@ -55,9 +57,9 @@ export function decodeReceipt(s) { const b = s.replace(/-/g, '+').replace(/_/g, 
 
 // outline in mm relative to its own min corner, ~48 points (enough to draw the measured silhouette)
 function simplifyOutline(m) {
-  const p = m.overlay.product, s = m.px_per_mm; const pts = [];
-  const step = Math.max(1, Math.floor(p.length / 2 / 28));
-  for (let i = 0; i < p.length; i += 2 * step) pts.push([p[i] / s, p[i + 1] / s]);
+  let pts = [];
+  if (m.outline_mm) { const step = Math.max(1, Math.floor(m.outline_mm.length / 28)); pts = m.outline_mm.filter((_, i) => i % step === 0); }
+  else { const p = m.overlay.product, s = m.px_per_mm; const step = Math.max(1, Math.floor(p.length / 2 / 28)); for (let i = 0; i < p.length; i += 2 * step) pts.push([p[i] / s, p[i + 1] / s]); }
   const mx = Math.min(...pts.map((q) => q[0])), my = Math.min(...pts.map((q) => q[1]));
   return pts.map(([x, y]) => [Math.round(x - mx), Math.round(y - my)]);
 }
