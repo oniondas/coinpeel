@@ -469,6 +469,8 @@ export function measure(cv, img, opts = {}) {
         product: Array.from(prod.ct.data32S), rect: rectPoints(rr, pxPerMm, S0.Hinv),
         ...(gm ? { box: gm.box.map(toImg), lines: gm.lines.map((l) => ({ name: l.name, cm: l.cm, a: toImg(l.a), b: toImg(l.b), ...(l.path ? { path: l.path.map(toImg) } : {}) })) } : {}) },
       ...(gm ? { kind: gm.kind, measures: gm.measures, box_cm: gm.boxCm } : {}),
+      // one chest number on every screen: for a top, the listing, size check, receipt and doorstep use the chest line
+      ...(gm?.kind === 'top' ? { body_width_cm: gm.measures.chest_cm, garment_length_cm: gm.measures.length_cm } : {}),
     };
   } finally {
     for (const m of mats) { try { m.delete(); } catch (_) { /* already freed */ } }
@@ -683,8 +685,10 @@ function garmentMeasure(cv, P, kindHint) {
   let kind = kindHint || null, strength = 0;
   const isBottom = Math.max(legsBottom, legsTop) > 0.5 && Math.min(legsBottom, legsTop) < 0.2, sleeve = (sleevesUp ? maxTop : maxBot) / Math.max(1, body);
   if (!kind) {
-    if (isBottom && boxFill > 0.58) { kind = 'bottom'; strength = Math.max(legsBottom, legsTop) - Math.min(legsBottom, legsTop); }
-    else if (sleeve > 1.25 && body > 0 && boxFill > 0.58 && twoSided()) { kind = 'top'; strength = Math.min(1, sleeve - 1.25); }
+    // Sleeves on both sides first: a t-shirt's neck dip looks like a leg gap, and a kurta's long sleeves leave the box
+    // emptier than a sock's L does.
+    if (sleeve > 1.25 && body > 0 && boxFill > 0.42 && twoSided()) { kind = 'top'; strength = Math.min(1, sleeve - 1.25); }
+    else if (isBottom && boxFill > 0.58) { kind = 'bottom'; strength = Math.max(legsBottom, legsTop) - Math.min(legsBottom, legsTop); }
     else if (boxFill < 0.62) kind = 'bent';
     else kind = 'flat';
   } else strength = kind === 'top' ? sleeve : kind === 'bottom' ? Math.max(nB.mm, nT.mm) / Math.max(1, Hmm) + Math.max(legsBottom, legsTop) + Math.abs(efT - efB) : 0;
@@ -699,9 +703,12 @@ function garmentMeasure(cv, P, kindHint) {
     const rc = rows[yC]; const cx0 = rc[0][0], cx1 = rc[rc.length - 1][1];
     lines.push(line('chest', yC, cx0, cx1)); measures.chest_cm = lines[0].cm;
     // length: collar/shoulder top to hem, through the body's middle
-    const xm = Math.round((cx0 + cx1) / 2); let ya = top0, yb = bot0;
-    for (let y = top0; y <= bot0; y++) if (gd_at(rows[y], xm)) { ya = y; break; }
-    for (let y = bot0; y >= top0; y--) if (gd_at(rows[y], xm)) { yb = y + 1; break; }
+    // length: shoulder's high point (beside the neck, not down in the neck dip) to the hem, like a tape on a size chart
+    let xm = Math.round((cx0 + cx1) / 2), ya = top0, yb = bot0, bestL = -1;
+    for (let x = Math.round(cx0 + 0.25 * (cx1 - cx0)); x <= Math.round(cx1 - 0.25 * (cx1 - cx0)); x++) {
+      let a = -1, b = -1; for (let y = top0; y <= bot0; y++) if (gd_at(rows[y], x)) { a = y; break; }
+      for (let y = bot0; y >= top0; y--) if (gd_at(rows[y], x)) { b = y + 1; break; }
+      if (a >= 0 && b - a > bestL) { bestL = b - a; ya = a; yb = b; xm = x; } }
     const L1 = vline('length', xm, up ? ya : ya, up ? yb : yb); lines.push(L1); measures.length_cm = L1.cm;
     const rs = rows[yS]; lines.push(line('span', yS, rs[0][0], rs[rs.length - 1][1])); measures.span_cm = lines[2].cm;
     void yAt;

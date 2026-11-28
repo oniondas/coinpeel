@@ -20,3 +20,10 @@ test('sock laid as an L: foot and leg split at the heel, box is not used', () =>
   assert.ok(r.measures.foot_cm && r.measures.leg_cm, 'foot and leg both measured');
   near(r.measures.width_cm, 9, 1.2, 'width');
 });
+test('demo samples: kurtas and the t-shirt read as tops on Auto, one chest number everywhere', () => {
+  for (const f of ['kurta_indigo', 'kurta_delivered_ok', 'kurta_delivered_small', 'my_tshirt']) {
+    const r = measure(cv, readImage(`samples/demo/${f}.jpg`), { coinMm: 27 });
+    assert.equal(r.kind, 'top', f); assert.equal(r.body_width_cm, r.measures.chest_cm, f);
+  }
+  for (const f of ['book', 'scarf_trap']) assert.equal(measure(cv, readImage(`samples/demo/${f}.jpg`), { coinMm: 27 }).kind, 'flat', f);
+});
