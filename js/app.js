@@ -110,8 +110,13 @@ function drawShot(n, photo, m, animate = true) {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.classList.remove('go'); svg.innerHTML = '';
   if (!m?.ok) return;
   const o = m.overlay, u = 1 / fitScale(canvas);   // one unit = one screen pixel
+  const boxes = [];
   const tag = (text, x, y, cls, d) => { const fs = 11.5 * u, w = tagWidth(text, fs) + 12 * u, h = 20 * u;
     x = clamp(x, w / 2 + 3 * u, W - w / 2 - 3 * u); y = clamp(y, h / 2 + 3 * u, H - h / 2 - 3 * u);
+    // labels never sit on each other: a later one steps down (or up, at the bottom edge) until it is clear
+    const hits = () => boxes.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 2 * u && Math.abs(q.y - y) < (q.h + h) / 2 + 2 * u);
+    for (let i = 0, dir = y + 3 * h > H ? -1 : 1; i < 8 && hits(); i++) y = clamp(y + dir * (h + 3 * u), h / 2 + 3 * u, H - h / 2 - 3 * u);
+    boxes.push({ x, y, w, h });
     return `<g transform="translate(${f1(x)} ${f1(y)})"><g class="tag ${cls}" style="--d:${d}s"><rect x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(4 * u)}"/><text font-size="${f1(fs)}">${esc(text)}</text></g></g>`; };
   const p = o.product; let d = `M${f1(p[0])} ${f1(p[1])}`; for (let i = 2; i < p.length; i += 2) d += `L${f1(p[i])} ${f1(p[i + 1])}`; d += 'Z';
   let h = `<path class="dimmer" fill-rule="evenodd" d="M0 0H${W}V${H}H0Z${d}"/><path class="ol0" d="${d}" stroke-width="${f1(5 * u)}"/><path class="ol" pathLength="1" d="${d}" stroke-width="${f1(2.5 * u)}"/>`;
