@@ -85,12 +85,14 @@ is tamper-evident (a hash). Server-side signing is the production step.
 
 ## Cost per listing
 
+Full architecture, measured latency, cost model and market numbers with sources: [ANALYSIS.md](ANALYSIS.md).
+
 | Step | Where | Cost |
 |---|---|---|
 | Measure, verify, listing, receipt | phone (code) | ₹0 |
 | Peel (CLIP ViT-B/32) | phone (WebAssembly) | ₹0 |
 | Speech | browser speech recognition, or type | ₹0 |
-| Optional cloud check | Gemini 2.5 Flash-Lite / Claude Haiku, seller's key, only when unsure | ≈ ₹0.03–0.1 per check at list prices (estimate) |
+| Optional cloud check | Gemini 2.5 Flash-Lite / Claude Haiku, seller's key, only when unsure | ≈ ₹0.01–0.02 per check at list prices (see ANALYSIS.md) |
 
 ## Run it
 

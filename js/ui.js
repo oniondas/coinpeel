@@ -1,0 +1,105 @@
+// CoinPeel UI kit: pictograms, spoken guidance (3 languages), sound cues.
+// Built for people who can't read: every step is a picture, a spoken sentence, one big button and a colour.
+
+export const LANGS = { hi: { glyph: 'अ', name: 'हिन्दी', speech: 'hi-IN' }, en: { glyph: 'A', name: 'English', speech: 'en-IN' }, bn: { glyph: 'অ', name: 'বাংলা', speech: 'bn-IN' } };
+
+export const T = {
+  hi: {
+    s1: 'सिक्का रखो, फोटो लो', s1say: 'चीज़ को ज़मीन पर फैलाओ। बगल में दस रुपये का सिक्का रखो। ऊपर से फोटो लो।',
+    s2: 'बोलो क्या बेच रहे हो', s2say: 'माइक दबाओ और एक लाइन में बताओ: क्या है, कपड़ा, साइज़, रंग और दाम।',
+    s3: 'जाँच', s3say: 'अब हम आपकी बात को फोटो से मिलाते हैं।',
+    s4: 'लिस्टिंग तैयार', s4say: 'आपकी लिस्टिंग तैयार है। नाप सिक्के से लिया गया है।',
+    ok: 'सब सही है', warn: 'कुछ ठीक करना है', bad: 'ऐसे मत बेचो, ग्राहक लौटा देगा',
+    fit: 'क्या फिट होगा?', fitsay: 'अपनी सबसे सही कमीज़ फैलाओ, बगल में सिक्का रखो, फोटो लो।',
+    door: 'सामान सही आया?', doorsay: 'आया हुआ सामान फैलाओ, बगल में सिक्का रखो, फोटो लो।',
+    doorok: 'सही सामान आया है', doorbad: 'गलत सामान आया है। वापस करो।',
+    retake: 'फिर से फोटो लो', camera: 'फोटो लो', gallery: 'गैलरी', speak: 'बोलो', check: 'जाँचो', fixall: 'सब ठीक करो', publish: 'बेचो', next: 'आगे',
+    measured: 'नाप', said: 'आपने कहा', found: 'फोटो में', try: 'देखो कैसे', listening: 'सुन रहे हैं…',
+  },
+  en: {
+    s1: 'Coin down, take a photo', s1say: 'Lay the item flat. Put a ten rupee coin next to it. Take the photo from straight above.',
+    s2: 'Say what you are selling', s2say: 'Press the mic and say one sentence: what it is, the fabric, size, colour and price.',
+    s3: 'Check', s3say: 'Now we match your words with the photo.',
+    s4: 'Listing ready', s4say: 'Your listing is ready. The size was measured with the coin.',
+    ok: 'All correct', warn: 'Something to fix', bad: 'Don’t sell it like this: it will come back',
+    fit: 'Will it fit?', fitsay: 'Lay your best-fitting shirt flat, put the coin next to it, take a photo.',
+    door: 'Right item delivered?', doorsay: 'Lay the delivered item flat, put the coin next to it, take a photo.',
+    doorok: 'The right item arrived', doorbad: 'Wrong item. Return it.',
+    retake: 'Take the photo again', camera: 'Take photo', gallery: 'Gallery', speak: 'Speak', check: 'Check', fixall: 'Fix all', publish: 'Sell', next: 'Next',
+    measured: 'Measured', said: 'You said', found: 'Photo says', try: 'Show me', listening: 'Listening…',
+  },
+  bn: {
+    s1: 'কয়েন রাখো, ছবি তোলো', s1say: 'জিনিসটা মেঝেতে ছড়িয়ে রাখো। পাশে দশ টাকার কয়েন রাখো। উপর থেকে ছবি তোলো।',
+    s2: 'বলো কী বিক্রি করছ', s2say: 'মাইক টেপো আর এক লাইনে বলো: কী জিনিস, কাপড়, সাইজ, রং আর দাম।',
+    s3: 'যাচাই', s3say: 'এবার তোমার কথা ছবির সাথে মেলানো হচ্ছে।',
+    s4: 'লিস্টিং তৈরি', s4say: 'তোমার লিস্টিং তৈরি। মাপ কয়েন দিয়ে নেওয়া হয়েছে।',
+    ok: 'সব ঠিক আছে', warn: 'কিছু ঠিক করতে হবে', bad: 'এভাবে বিক্রি কোরো না, ফেরত আসবে',
+    fit: 'ফিট হবে?', fitsay: 'তোমার সবচেয়ে ঠিক জামাটা ছড়িয়ে রাখো, পাশে কয়েন রাখো, ছবি তোলো।',
+    door: 'ঠিক জিনিস এসেছে?', doorsay: 'যে জিনিস এসেছে সেটা ছড়িয়ে রাখো, পাশে কয়েন রাখো, ছবি তোলো।',
+    doorok: 'ঠিক জিনিস এসেছে', doorbad: 'ভুল জিনিস এসেছে। ফেরত দাও।',
+    retake: 'আবার ছবি তোলো', camera: 'ছবি তোলো', gallery: 'গ্যালারি', speak: 'বলো', check: 'যাচাই', fixall: 'সব ঠিক করো', publish: 'বিক্রি', next: 'এগিয়ে',
+    measured: 'মাপ', said: 'তুমি বললে', found: 'ছবিতে', try: 'দেখাও', listening: 'শুনছি…',
+  },
+};
+
+let lang = 'hi', voiceOn = true;
+try { lang = localStorage.getItem('cp_lang') || 'hi'; voiceOn = localStorage.getItem('cp_voice') !== '0'; } catch (_) { /* storage off */ }
+export const getLang = () => lang;
+export const t = (k) => T[lang][k] ?? T.en[k] ?? k;
+export function setLang(l) { lang = l; try { localStorage.setItem('cp_lang', l); } catch (_) { /* fine */ } document.documentElement.lang = l; }
+export function setVoice(on) { voiceOn = on; try { localStorage.setItem('cp_voice', on ? '1' : '0'); } catch (_) { /* fine */ } if (!on) speechSynthesis?.cancel(); }
+export const voiceEnabled = () => voiceOn;
+
+// Spoken guidance: the browser's own text-to-speech in the seller's language (free, offline on most phones)
+export function say(text, force) {
+  if ((!voiceOn && !force) || !('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text); u.lang = LANGS[lang].speech; u.rate = 0.95;
+  const v = speechSynthesis.getVoices().find((x) => x.lang?.replace('_', '-').startsWith(LANGS[lang].speech.slice(0, 2)));
+  if (v) u.voice = v;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
+// Sound cues: rising chime = good, two soft knocks = fix, low buzz = stop. Meaning without words.
+let ac = null;
+export function cue(kind) {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const now = ac.currentTime, notes = kind === 'ok' ? [660, 880, 1320] : kind === 'warn' ? [520, 520] : [196, 147];
+    notes.forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = kind === 'bad' ? 'sawtooth' : 'sine'; o.frequency.value = f;
+      const t0 = now + i * (kind === 'ok' ? 0.11 : 0.18); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(kind === 'bad' ? 0.07 : 0.16, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+      o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + 0.4);
+    });
+    navigator.vibrate?.(kind === 'ok' ? 30 : kind === 'warn' ? [40, 60, 40] : [120, 60, 120]);
+  } catch (_) { /* audio blocked until first tap: fine */ }
+}
+
+// Pictograms (stroke icons, 48px grid). One meaning each; reused in steps, rows and buttons.
+const P = {
+  photo: '<rect x="6" y="13" width="36" height="27" rx="5"/><path d="M17 13l3-5h8l3 5"/><circle cx="24" cy="26" r="7"/>',
+  coin: '<circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="10" class="f"/><path d="M20 20h8M20 24h8M24 24c0 4-4 5-4 5l6 4"/>',
+  mic: '<rect x="18" y="6" width="12" height="22" rx="6" class="f"/><path d="M11 23a13 13 0 0026 0M24 36v6M17 42h14"/>',
+  check: '<circle cx="21" cy="21" r="13"/><path d="M31 31l10 10"/><path d="M15 21l4 4 8-8"/>',
+  tag: '<path d="M6 24V8h16l20 20-14 14z"/><circle cx="14" cy="16" r="3" class="f"/>',
+  ruler: '<rect x="4" y="16" width="40" height="16" rx="3"/><path d="M11 16v6M18 16v9M25 16v6M32 16v9M39 16v6"/>',
+  fabric: '<path d="M8 10c6 4 10-4 16 0s10-4 16 0v28c-6-4-10 4-16 0s-10 4-16 0z"/><path d="M8 20c6 4 10-4 16 0s10-4 16 0M8 30c6 4 10-4 16 0s10-4 16 0"/>',
+  palette: '<path d="M24 6a18 18 0 100 36c3 0 3-3 2-5s0-5 4-5h6a6 6 0 006-6C42 14 34 6 24 6z"/><circle cx="15" cy="20" r="2.5" class="f"/><circle cx="22" cy="13" r="2.5" class="f"/><circle cx="31" cy="15" r="2.5" class="f"/>',
+  rupee: '<path d="M14 8h22M14 17h22M14 8h6a9 9 0 010 18h-6l16 16"/>',
+  shirt: '<path d="M17 6l-11 7 4 8 5-3v24h18V18l5 3 4-8-11-7c-1 4-4 6-7 6s-6-2-7-6z"/>',
+  door: '<rect x="10" y="4" width="24" height="40" rx="2"/><circle cx="29" cy="25" r="2" class="f"/><rect x="28" y="30" width="16" height="14" rx="2" class="f"/>',
+  item: '<rect x="8" y="8" width="32" height="32" rx="6"/><path d="M8 18h32"/>',
+  sound: '<path d="M8 19h7l10-8v26l-10-8H8z" class="f"/><path d="M31 18a9 9 0 010 12M35 13a16 16 0 010 22"/>',
+  mute: '<path d="M8 19h7l10-8v26l-10-8H8z" class="f"/><path d="M32 19l10 10M42 19L32 29"/>',
+  wand: '<path d="M8 40L30 18"/><path d="M34 6v6M31 9h6M40 16v4M38 18h4M26 6v3M24.5 7.5h3"/>',
+  seal: '<circle cx="24" cy="22" r="14"/><path d="M17 22l5 5 9-10"/><path d="M16 33l-3 11 11-5 11 5-3-11"/>',
+  retake: '<path d="M10 24a14 14 0 1 0 4-10"/><path d="M8 8v8h8"/>',
+  next: '<path d="M10 24h28M28 14l10 10-10 10"/>',
+  play: '<path d="M16 10l22 14-22 14z" class="f"/>',
+};
+export const icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 48 48" aria-hidden="true">${P[name] || ''}</svg>`;
+
+// Big traffic-light verdict: colour + glyph + spoken sentence. No reading needed.
+export function verdictHTML(level, text, sub) {
+  const g = level === 'ok' ? '<path d="M14 25l7 7 14-15"/>' : level === 'warn' ? '<path d="M24 12v14M24 34v1"/>' : '<path d="M15 15l18 18M33 15L15 33"/>';
+  return `<div class="verdict ${level}" role="status"><svg viewBox="0 0 48 48" aria-hidden="true">${g}</svg><div><b>${text}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
+}

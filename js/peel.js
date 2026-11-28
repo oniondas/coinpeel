@@ -27,8 +27,15 @@ export const GROUPS = {
 let tf = null, proc = null, vision = null, textEmb = null;
 export const peelState = { status: 'idle', progress: 0, ms: null, backend: null };
 
-export async function loadPeel(onProgress = () => {}) {
-  if (vision) return true;
+// One shared load: the app prefetches while the seller is speaking, and Check simply joins it.
+let loading = null; const listeners = new Set();
+export function loadPeel(onProgress) {
+  if (onProgress) listeners.add(onProgress);
+  if (vision) return Promise.resolve(true);
+  loading = loading || doLoad((p, f) => listeners.forEach((fn) => fn(p, f))).catch((e) => { loading = null; peelState.status = 'idle'; throw e; });
+  return loading;
+}
+async function doLoad(onProgress) {
   peelState.status = 'loading';
   tf = await import(/* @vite-ignore */ TF_URL);
   tf.env.allowLocalModels = false;
@@ -105,9 +112,12 @@ export async function cloudPeel({ provider, key, model, jpegDataUrl, said }) {
     const m = model || 'claude-haiku-5-5';
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: m, max_tokens: 300, temperature: 0, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: PROMPT(said) }] }] }) });
-    const j = await r.json(); txt = j.content?.[0]?.text; if (!txt) throw new Error(j.error?.message || 'no answer');
-    return { ...JSON.parse(txt.replace(/^```json|```$/g, '')), engine: m, usage: j.usage };
+      // Haiku 5.5 thinks by default and rejects sampling params: keep effort low, leave room for thinking, read the text block.
+      body: JSON.stringify({ model: m, max_tokens: 2048, output_config: { effort: 'low' }, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: PROMPT(said) }] }] }) });
+    const j = await r.json();
+    if (j.stop_reason === 'refusal') throw new Error('model declined this photo');
+    txt = j.content?.find((b) => b.type === 'text')?.text; if (!txt) throw new Error(j.error?.message || 'no answer');
+    return { ...JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)), engine: m, usage: j.usage };
   }
   throw new Error('unknown provider');
 }

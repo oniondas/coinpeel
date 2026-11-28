@@ -1,102 +1,132 @@
 <!doctype html>
-<html lang="en">
+<html lang="hi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>CoinPeel · the ₹10 coin that stops returns</title>
+<title>CoinPeel</title>
 <meta name="description" content="One photo with a ₹10 coin and one sentence in your language: a measured, claim-checked listing. Buyers check fit and deliveries with the same coin.">
-<meta name="theme-color" content="#13213a">
+<meta name="theme-color" content="#fff3e6">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Devanagari:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Devanagari:wght@500;700&family=Noto+Sans+Bengali:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#sell" aria-label="CoinPeel home">
-    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="3.2"/><circle cx="20" cy="20" r="10.5" fill="currentColor" opacity=".18"/><path d="M8 31 L31 8" stroke="var(--accent)" stroke-width="3.2" stroke-linecap="round"/></svg>
+<div class="leaks" aria-hidden="true"><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>
+
+<header class="bar">
+  <a class="brand" href="#sell" aria-label="CoinPeel">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" class="ring"/><circle cx="20" cy="20" r="9.5" class="core"/><path d="M9 31L31 9" class="slash"/></svg>
     <span>CoinPeel</span>
   </a>
-  <nav class="tabs" role="tablist">
-    <a href="#sell" data-tab="sell" role="tab">Sell</a>
-    <a href="#fit" data-tab="fit" role="tab">Fit Twin</a>
-    <a href="#door" data-tab="door" role="tab">Doorstep</a>
-  </nav>
-  <span class="pill" id="costPill" title="AI cost of the current listing">₹0.00 AI</span>
+  <div class="langs" role="group" aria-label="Language" id="langs"></div>
+  <button class="iconbtn" id="voiceBtn" type="button" aria-label="Voice guide"></button>
 </header>
 
+<nav class="modes" aria-label="Mode">
+  <a href="#sell" data-tab="sell"><span class="mi" data-icon="tag"></span><span class="ml" data-t="publish">Sell</span></a>
+  <a href="#fit" data-tab="fit"><span class="mi" data-icon="shirt"></span><span class="ml" data-t="fit">Fit</span></a>
+  <a href="#door" data-tab="door"><span class="mi" data-icon="door"></span><span class="ml" data-t="door">Doorstep</span></a>
+</nav>
+
 <main id="app">
-<!-- ======================= SELL ======================= -->
+<!-- ===================== SELL: four steps, one at a time ===================== -->
 <section id="view-sell" class="view">
-  <div class="hero">
-    <h1>The ₹10 coin that stops returns.</h1>
-    <p>One photo with a coin, one sentence in your language. CoinPeel measures the item, peels every claim against the photo, and publishes a listing that won't come back.</p>
-  </div>
+  <ol class="dots" id="dots" aria-label="Steps">
+    <li data-s="1"><span data-icon="photo"></span></li><li data-s="2"><span data-icon="mic"></span></li><li data-s="3"><span data-icon="check"></span></li><li data-s="4"><span data-icon="tag"></span></li>
+  </ol>
 
-  <article class="card step" id="s1">
-    <header><span class="n">1</span><h2>Photo with a ₹10 coin</h2><span class="hint">top-down · plain surface · coin not touching</span></header>
-    <div class="row">
-      <label class="btn primary file"><input type="file" accept="image/*" capture="environment" id="photoIn">Take / upload photo</label>
-      <select id="coinSel" aria-label="Coin used"></select>
-    </div>
-    <div class="samples" id="samples"><span>Try a sample:</span></div>
-    <div class="stage" id="stage1" hidden>
-      <canvas id="ov1"></canvas>
-      <div class="chips" id="mChips"></div>
-      <div class="gate" id="gate1" hidden></div>
-    </div>
-  </article>
-
-  <article class="card step" id="s2">
-    <header><span class="n">2</span><h2>Say it in one sentence</h2><span class="hint">Hindi · English · Hinglish · Bengali</span></header>
-    <div class="row">
-      <button class="btn mic" id="micBtn" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Speak</span></button>
-      <select id="langSel" aria-label="Language"><option value="hi-IN">हिन्दी</option><option value="en-IN">English (India)</option><option value="bn-IN">বাংলা</option></select>
-    </div>
-    <textarea id="said" rows="2" placeholder="e.g. यह शुद्ध रेशम का दुपट्टा है, दो मीटर, साइज़ XL, लाल रंग, 450 रुपये"></textarea>
-    <div class="samples" id="sayings"></div>
-  </article>
-
-  <article class="card step" id="s3">
-    <header><span class="n">3</span><h2>The Peel</h2><span class="hint">AI looks, code checks</span></header>
-    <div class="row"><button class="btn primary" id="peelBtn" type="button" disabled>Peel it</button><span class="muted" id="peelStatus">Needs a photo first.</span></div>
-    <div class="progress" id="peelProg" hidden><i></i></div>
-    <div id="peelOut" hidden>
-      <div class="risk" id="risk"></div>
-      <table class="claims" id="claimTbl"><thead><tr><th>Seller said</th><th>Photo + coin say</th><th></th></tr></thead><tbody></tbody></table>
-      <div class="row"><button class="btn" id="fixAll" type="button">Apply all fixes</button><span class="muted" id="aiLine"></span></div>
-      <details class="byok"><summary>Escalate low-confidence checks to a cloud model (optional, your key)</summary>
-        <div class="row"><select id="prov"><option value="gemini">Gemini Flash-Lite</option><option value="claude">Claude Haiku</option></select>
-        <input id="apiKey" type="password" placeholder="API key (stays in this browser)" autocomplete="off"><button class="btn" id="cloudBtn" type="button">Ask cloud</button></div>
-        <p class="muted small">Sent only when you press the button: one 768 px photo + your sentence. Typical cost ≈ ₹0.03–0.1 per check at list prices.</p>
-        <pre class="small" id="cloudOut" hidden></pre>
-      </details>
+  <article class="step" id="st1" data-s="1">
+    <button class="head" type="button"><span class="hi" data-icon="photo"></span><h2 data-t="s1"></h2><span class="say" data-say="s1say" role="button" tabindex="0" aria-label="Listen"></span><span class="done"></span></button>
+    <div class="body">
+      <figure class="pict" aria-hidden="true">
+        <svg viewBox="0 0 320 170">
+          <rect x="18" y="14" width="284" height="142" rx="16" class="mat"/>
+          <path d="M70 40l26-14h40l26 14 24 22-14 16-16-10v64H88V68l-16 10-14-16z" class="cloth"/>
+          <g class="coinpic"><circle cx="246" cy="118" r="17"/><circle cx="246" cy="118" r="10.5" class="in"/></g>
+          <g class="phone"><rect x="196" y="18" width="70" height="56" rx="10"/><circle cx="231" cy="46" r="11"/></g>
+          <path d="M231 76v22" class="arrow"/>
+        </svg>
+      </figure>
+      <div class="actions big">
+        <button class="btn primary xl" id="camBtn" type="button"><span data-icon="photo"></span><span data-t="camera"></span></button>
+        <label class="btn xl ghost file"><input type="file" accept="image/*" id="photoIn"><span data-icon="item"></span><span data-t="gallery"></span></label>
+      </div>
+      <div class="thumbs" id="samples" aria-label="Sample photos"></div>
+      <div class="stage" id="stage1" hidden>
+        <canvas id="ov1"></canvas>
+        <div class="meas" id="mChips"></div>
+        <div id="gate1"></div>
+      </div>
+      <div class="row end"><select id="coinSel" aria-label="Coin"></select><button class="btn primary" id="next1" type="button" disabled><span data-t="next"></span><span data-icon="next"></span></button></div>
     </div>
   </article>
 
-  <article class="card step" id="s4">
-    <header><span class="n">4</span><h2>Honest listing</h2><span class="hint">measured · bilingual · Proof of Measure</span></header>
-    <div id="listingOut" class="muted">Peel first.</div>
+  <article class="step" id="st2" data-s="2">
+    <button class="head" type="button"><span class="hi" data-icon="mic"></span><h2 data-t="s2"></h2><span class="say" data-say="s2say" role="button" tabindex="0" aria-label="Listen"></span><span class="done"></span></button>
+    <div class="body">
+      <div class="micwrap"><button class="mic" id="micBtn" type="button" aria-pressed="false" aria-label="Speak"><span data-icon="mic"></span></button><div class="miclbl" id="micLbl" data-t="speak"></div></div>
+      <div class="bubble" id="saidBubble"><textarea id="said" rows="2" aria-label="What you said"></textarea></div>
+      <div class="sayings" id="sayings"></div>
+      <div class="row end"><button class="btn primary xl" id="peelBtn" type="button" disabled><span data-icon="check"></span><span data-t="check"></span></button></div>
+    </div>
   </article>
 
-  <footer class="ledger" id="ledger" aria-live="polite"></footer>
+  <article class="step" id="st3" data-s="3">
+    <button class="head" type="button"><span class="hi" data-icon="check"></span><h2 data-t="s3"></h2><span class="say" data-say="s3say" role="button" tabindex="0" aria-label="Listen"></span><span class="done"></span></button>
+    <div class="body">
+      <div class="progress" id="peelProg" hidden><i></i><span id="peelStatus"></span></div>
+      <div id="peelOut" hidden>
+        <div id="verdict3"></div>
+        <div class="meter" id="meter" aria-label="Return risk"><div class="track"><i></i></div><div class="needle"></div><div class="mlabels"><span>0</span><span>Return-Risk</span><span>100</span></div></div>
+        <ul class="claims" id="claimRows"></ul>
+        <div class="row"><button class="btn xl" id="fixAll" type="button"><span data-icon="wand"></span><span data-t="fixall"></span></button><button class="btn primary xl" id="next3" type="button"><span data-t="next"></span><span data-icon="next"></span></button></div>
+        <p class="ai muted" id="aiLine"></p>
+        <details class="byok"><summary>Escalate unsure checks to a cloud model (optional, your own key)</summary>
+          <div class="row"><select id="prov" aria-label="Provider"><option value="gemini">Gemini Flash-Lite</option><option value="claude">Claude Haiku</option></select>
+          <input id="apiKey" type="password" placeholder="API key (stays in this browser)" autocomplete="off"><button class="btn" id="cloudBtn" type="button">Ask</button></div>
+          <p class="muted small">Sends one 768 px photo and your sentence only when you press Ask. ≈ ₹0.01–0.02 per check at list prices.</p>
+          <pre class="small" id="cloudOut" hidden></pre>
+        </details>
+      </div>
+    </div>
+  </article>
+
+  <article class="step" id="st4" data-s="4">
+    <button class="head" type="button"><span class="hi" data-icon="tag"></span><h2 data-t="s4"></h2><span class="say" data-say="s4say" role="button" tabindex="0" aria-label="Listen"></span><span class="done"></span></button>
+    <div class="body"><div id="listingOut"></div></div>
+  </article>
 </section>
 
-<!-- ======================= BUYER: FIT TWIN / DOORSTEP ======================= -->
+<!-- ===================== BUYER: Fit Twin / Doorstep ===================== -->
 <section id="view-buyer" class="view" hidden>
-  <div class="hero small"><h1 id="buyerTitle">Will it fit?</h1><p id="buyerLead"></p></div>
-  <article class="card" id="productCard"></article>
-  <div class="row" id="modeSw"><button class="btn" data-m="fit" type="button">Will it fit me?</button><button class="btn" data-m="door" type="button">Check my delivery</button></div>
-  <article class="card step" id="buyerTool">
-    <header><span class="n" id="bN">?</span><h2 id="bH"></h2><span class="hint" id="bHint"></span></header>
-    <div class="row"><label class="btn primary file"><input type="file" accept="image/*" capture="environment" id="buyerIn">Take / upload photo</label></div>
-    <div class="samples" id="bSamples"><span>Try a sample:</span></div>
-    <div class="stage" id="stage2" hidden><canvas id="ov2"></canvas><div class="chips" id="bChips"></div><div class="gate" id="gate2" hidden></div></div>
-    <div id="bResult"></div>
+  <article class="product" id="productCard"></article>
+  <article class="step open" id="buyerTool">
+    <div class="head static"><span class="hi" id="bIcon"></span><h2 id="bH"></h2><span class="say" id="bSay" role="button" tabindex="0" aria-label="Listen"></span></div>
+    <div class="body">
+      <div class="actions big">
+        <button class="btn primary xl" id="camBtn2" type="button"><span data-icon="photo"></span><span data-t="camera"></span></button>
+        <label class="btn xl ghost file"><input type="file" accept="image/*" id="buyerIn"><span data-icon="item"></span><span data-t="gallery"></span></label>
+      </div>
+      <div class="thumbs" id="bSamples"></div>
+      <div class="stage" id="stage2" hidden><canvas id="ov2"></canvas><div class="meas" id="bChips"></div><div id="gate2"></div></div>
+      <div id="bResult"></div>
+    </div>
   </article>
 </section>
+
+<footer class="ledger" id="ledger" aria-live="polite"></footer>
 </main>
+
+<!-- live camera with coin guide -->
+<div class="cam" id="cam" hidden>
+  <video id="camV" playsinline muted></video>
+  <svg class="guide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><rect x="6" y="10" width="88" height="80" rx="4"/></svg>
+  <div class="coinspot" aria-hidden="true"><span>₹10</span></div>
+  <div class="camhint" id="camHint"></div>
+  <div class="cambar"><button class="iconbtn" id="camClose" type="button" aria-label="Close">✕</button><button class="shutter" id="shutter" type="button" aria-label="Take photo"></button><span class="tilt" id="tiltDot" aria-label="Level"></span></div>
+</div>
 
 <div id="toast" role="status" hidden></div>
 <script src="vendor/qrcode.js" defer></script>
