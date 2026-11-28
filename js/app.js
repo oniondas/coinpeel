@@ -118,7 +118,7 @@ const rgbCss = (m) => `rgb(${m.colour_rgb.join(',')})`;
 function chipsFor(m) {
   const fam = colourFamily(m.colour_lab);
   const items = [
-    ['ruler', `${m.length_cm} × ${m.width_cm}`, 'cm'],
+    ['ruler', `${m.length_cm} × ${m.width_cm}`, m.garment_like ? t('aslaid') : 'cm'],
     ...(m.garment_like ? [['shirt', `${m.body_width_cm}`, 'cm chest']] : []),
     [null, getLang() === 'hi' ? COLOUR_HI[fam] : fam, 'colour', rgbCss(m)],
     ['check', `±${m.err_pct}%`, `${m.tilt_deg}° tilt fixed`],

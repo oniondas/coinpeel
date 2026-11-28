@@ -393,8 +393,11 @@ export function measure(cv, img, opts = {}) {
       const prof = Array.from({ length: bins }, () => [Infinity, -Infinity]);
       for (const [u, w] of proj) { const k = Math.min(bins - 1, Math.floor((u - u0) / (u1 - u0 + 1e-9) * bins)); if (w < prof[k][0]) prof[k][0] = w; if (w > prof[k][1]) prof[k][1] = w; }
       let pr = prof.map(([a, b]) => (isFinite(a) ? (b - a) / 10 : 0));
-      const head = pr.slice(0, 12).reduce((a, b) => a + b, 0), tail = pr.slice(-12).reduce((a, b) => a + b, 0);
-      if (tail > head) pr = pr.reverse();
+      // Put the shoulders/sleeves (the widest band) at the start. Real-photo finding: comparing the two ends' sums flipped a
+      // polo, because its narrow collar end summed less than the flared hem, and "chest" was read across the sleeves.
+      const sm3 = pr.map((v, i) => (pr[Math.max(0, i - 1)] + v + pr[Math.min(bins - 1, i + 1)]) / 3);
+      const amax = sm3.indexOf(Math.max(...sm3));
+      if (amax > bins / 2) pr = pr.reverse();
       const band = pr.slice(Math.floor(bins * 0.45), Math.floor(bins * 0.7)).filter((x) => x > 0);
       const body = band.length ? median(band) : 0;
       return { pr, body, ratio: body / Math.max(...pr), len: (u1 - u0) / 10 };
