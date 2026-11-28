@@ -6,7 +6,7 @@ Then the buyer uses the same coin to check fit before buying and the parcel at t
 Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), buildathon 28–29 Nov 2026
 
 - **Live prototype:** https://oniondas.github.io/coinpeel/ (any phone browser, no install)
-- **Mirror** (if Pages is down; tap "Open the page" once): https://rawcdn.githack.com/oniondas/coinpeel/main/index.html
+- **Mirror** (if Pages is down; tap "Open the page" once): https://raw.githack.com/oniondas/coinpeel/main/index.html
 - **Demo video:** see the submission link
 - **Cost:** ₹0.00 AI per listing · 0 server calls · the photo never leaves the phone
 
