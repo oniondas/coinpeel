@@ -1,3 +1,4 @@
 node_modules/
 *.webm
 /tools/video/out/
+artifact.html

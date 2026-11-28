@@ -137,18 +137,25 @@ async function runPeel() {
   if (!S.m?.ok) return;
   S.claims = parseClaims($('#said').value);
   $('#peelBtn').disabled = true;
-  if (peelState.status !== 'ready') {
-    $('#peelProg').hidden = false; $('#peelStatus').textContent = 'Loading the on-device AI once (≈ 90 MB, then cached)…';
-    await loadPeel((p) => { $('#peelProg i').style.width = Math.round(p * 100) + '%'; });
-    $('#peelProg').hidden = true;
+  let aiOk = true;
+  try {
+    if (peelState.status !== 'ready') {
+      $('#peelProg').hidden = false; $('#peelStatus').textContent = 'Loading the on-device AI once (≈ 90 MB, then cached)…';
+      await Promise.race([loadPeel((p) => { $('#peelProg i').style.width = Math.round(p * 100) + '%'; }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 45000))]);
+      $('#peelProg').hidden = true;
+    }
+    $('#peelStatus').textContent = 'Peeling…';
+    const whole = await peel(cropCanvas(S.photo, S.m, 'whole'));
+    const patch = await peel(cropCanvas(S.photo, S.m, 'patch'));
+    S.peel = { category: whole.category, pattern: whole.pattern, material: patch.material, ms: whole.ms + patch.ms, engine: whole.engine };
+  } catch (e) {
+    // AI model unreachable (offline, or a sandbox that blocks model downloads): code checks still run
+    aiOk = false; $('#peelProg').hidden = true; peelState.status = 'idle';
+    S.peel = { category: { label: S.claims.category || 'item', score: 0, top: [] }, pattern: { label: 'solid', score: 0, top: [] }, material: { label: null, score: 0, top: [] }, ms: 0, engine: 'unavailable' };
   }
-  $('#peelStatus').textContent = 'Peeling…';
-  const whole = await peel(cropCanvas(S.photo, S.m, 'whole'));
-  const patch = await peel(cropCanvas(S.photo, S.m, 'patch'));
-  S.peel = { category: whole.category, pattern: whole.pattern, material: patch.material, ms: whole.ms + patch.ms, engine: whole.engine };
   S.t.peel = S.peel.ms; $('#peelBtn').disabled = false;
-  $('#peelStatus').textContent = `Done in ${S.peel.ms} ms on this device.`;
-  $('#aiLine').textContent = `AI saw: ${S.peel.category.label} ${pc(S.peel.category.score)} · ${S.peel.material.label}-look ${pc(S.peel.material.score)} · ${S.peel.pattern.label}`;
+  $('#peelStatus').textContent = aiOk ? `Done in ${S.peel.ms} ms on this device.` : 'The AI model could not load here, so only the code checks ran. Open the live site for the full Peel.';
+  $('#aiLine').textContent = aiOk ? `AI saw: ${S.peel.category.label} ${pc(S.peel.category.score)} · ${S.peel.material.label}-look ${pc(S.peel.material.score)} · ${S.peel.pattern.label}` : 'AI look: not available in this preview';
   $('#peelOut').hidden = false; reverify();
 }
 const pc = (x) => `${Math.round(x * 100)}%`;
@@ -171,8 +178,8 @@ function renderClaims() {
     rows.push(tr);
   };
   const catSaid = c.category || '—';
-  row(`Item: ${catSaid}`, S.peel ? `looks like ${S.peel.category.label} (${pc(S.peel.category.score)})` : '', flagBy.category || flagBy.category_missing);
-  if (c.material || flagBy.material_missing) row(`Fabric: ${c.material_pure ? 'pure ' : ''}${c.material || '—'}`, `${S.peel.material.label}-look · ${Math.round((m.sheen || 0) * 100)}% shine`, flagBy.material || flagBy.purity || flagBy.material_missing);
+  row(`Item: ${catSaid}`, S.peel?.category.score ? `looks like ${S.peel.category.label} (${pc(S.peel.category.score)})` : 'AI look not available', flagBy.category || flagBy.category_missing);
+  if (c.material || flagBy.material_missing) row(`Fabric: ${c.material_pure ? 'pure ' : ''}${c.material || '—'}`, `${S.peel.material.label ? S.peel.material.label + '-look · ' : ''}${Math.round((m.sheen || 0) * 100)}% shine`, flagBy.material || flagBy.purity || flagBy.material_missing);
   if (c.size || v.sizeFit) row(`Size: ${c.size || '—'}`, v.isGarment ? `${m.body_width_cm} cm chest flat → ${v.sizeFit.size}` : `${m.length_cm} × ${m.width_cm} cm`, flagBy.size || flagBy.size_missing || flagBy.size_label);
   if (c.dims_cm) row(`Size said: ${c.dims_cm.join(' × ')} cm`, `${m.length_cm} × ${m.width_cm} cm`, flagBy.dim0 || flagBy.dim1);
   row(`Colour: ${c.colour || '—'}`, `${v.colour} in the pixels`, flagBy.colour);
@@ -334,8 +341,8 @@ $('#buyerIn').addEventListener('change', (e) => e.target.files[0] && runBuyer(e.
 
 // ---------------- router ----------------
 async function route() {
-  const h = location.hash || '#/sell';
-  const [, view, arg] = h.match(/^#\/(\w+)\/?(.*)$/) || [null, 'sell', ''];
+  const h = location.hash || '#sell';
+  const [, view, arg] = h.match(/^#\/?(\w+)\/?(.*)$/) || [null, 'sell', ''];
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (view === 'p' ? 'fit' : view)));
   const sell = view === 'sell'; $('#view-sell').hidden = !sell; $('#view-buyer').hidden = sell;
   if (!sell) await showBuyer(view === 'door' ? 'door' : 'fit', view === 'p' ? arg : null);
