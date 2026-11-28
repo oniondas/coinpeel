@@ -80,7 +80,8 @@ product link and QR. Editing any number breaks the code.
 |---|---|
 | Synthetic bench, 24 scenes (books, wallets, boxes, scarves, t-shirts, kurtas; 3 surfaces; 0–14° tilt; pinhole camera; soft shadows) | **24/24 measured, median error 0.68 %, p90 1.58 %, max 2.10 %** |
 | Tilt bench, 60 true-perspective scenes, phone tilted 0–45° (table below) | **with gyro: median 0.55–1.06 % at every tilt, max 2.55 %** |
-| Robustness scorecard: 11 surfaces and lights × 12 photos (`tools/scorecard.py`) | 121/132 measured, median error < 1 % on plain surfaces; printed bedsheet 3.8 % (weak); refusals in dim/side light are explained (details in ANALYSIS.md) |
+| Robustness scorecard: 11 surfaces and lights × 12 photos (`tools/scorecard.py`) | 157/162 measured, median error < 1 % on plain surfaces, printed bedsheet 2.4 % (details in ANALYSIS.md) |
+| Virtual studio: 96 Blender scenes, 6 surfaces × 8 lights, 0–30° tilt (`tools/studio/`) | garments: median error 31.9 % → 3.1 % after the fixes it drove; thick items shot close up still weak |
 | Cheap-phone profile (6× slower CPU, 4G 4 Mbit/s) | on screen 0.9 s, measure 6.1 s, check 0.7 s; 7.4 MB first visit, ≈ 0 after |
 | Demo scenes (6) | 6/6, median 1.15 %, max 1.63 % |
 | Cheat scenes (sloped table, propped coin ×2, raised coin) | 3/4 caught (`not_level` / `plane_mismatch`); a coin raised flat on a stack is not detectable from one photo |

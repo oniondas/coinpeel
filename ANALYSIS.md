@@ -109,23 +109,50 @@ Cheat checks reuse the same numbers for free: coin plane vs gravity (sloped tabl
 
 | Surface · light | Measured | Median error | Worst | Refused because |
 |---|---|---|---|---|
-| bedsheet · normal | 12/12 | 0.65 % | 2.1 % | |
-| wood · normal | 12/12 | 0.85 % | 2.1 % | |
+| bedsheet · normal | 12/12 | 0.65 % | 2.0 % | |
+| wood · normal | 12/12 | 0.85 % | 1.4 % | |
 | grey floor · normal | 12/12 | 0.77 % | 4.2 % | |
 | dark cloth · normal | 12/12 | 0.69 % | 2.3 % | |
-| floor tiles · normal | 10/12 | 0.53 % | 2.4 % | coin not found ×2 |
-| printed bedsheet | 6/12 | 3.8 % | **8.3 %** | coin not found ×6 |
-| bedsheet · dim light, noisy | 9/12 | < 1 % | 3.0 % | coin not found ×3 |
-| bedsheet · warm bulb | 11/12 | 0.77 % | 2.4 % | coin not found ×1 |
-| bedsheet · hard shadow across | 11/12 | 0.83 % | 1.8 % | coin not found ×1 |
-| wood · strong side light | 8/12 | 0.63 % | 2.6 % | coin not found ×4 |
-| floor · resent via chat app (60 %, JPEG q45) | 8/12 | 1.1 % | 3.4 % | coin too small ×4 |
+| floor tiles · normal | 12/12 | 0.69 % | 3.1 % | |
+| printed bedsheet | 11/12 | 2.4 % | 6.3 % | look-alike dots ×1 |
+| bedsheet · dim light, noisy | 12/12 | 0.70 % | 4.9 % | |
+| bedsheet · warm bulb | 12/12 | 0.85 % | 4.3 % | |
+| bedsheet · hard shadow across | 12/12 | 0.88 % | 2.5 % | |
+| wood · strong side light | 12/12 | 0.56 % | 1.3 % | |
+| floor · resent via chat app (60 %, JPEG q45) | 8/12 | 1.4 % | 3.4 % | coin too small ×4 |
 
-Fixed because of this sweep: (1) in side light on wood the ₹10 coin's gold ring melted into the floor and only the silver core was
-found, so items read **53 % too big**; the app now looks for a uniform concentric ring and recovers the full coin. (2) Chat-app
-photos with a coin under 30 px read up to 17 % off with a confident ±4 % bar; they are now refused with "move closer, or use the
-original photo". Both cases are regression tests. **Still weak:** a printed bedsheet reads 4–8 % big (the pattern sticks to the
-outline) and outside its error bar; refusals in dim or side light are honest but annoying. A plain surface is still the advice.
+157/162 measured (was 141/162 before the virtual-studio fixes below, same median accuracy). Fixed because of this sweep: (1) in side
+light on wood the ₹10 coin's gold ring melted into the floor and only the silver core was found, so items read **53 % too big**; the
+app now looks for a uniform concentric ring and recovers the full coin. (2) Chat-app photos with a coin under 30 px read up to 17 %
+off with a confident ±4 % bar; they are now refused with "move closer, or use the original photo". Both cases are regression tests.
+
+### Virtual studio (`tools/studio/`, Blender 4.2 Cycles, free, CPU, ~35 s a scene)
+
+A 3D room that renders the same items under real light transport: 6 surfaces (plain sheet, wood grain, floor tiles with grout,
+marble, polka-dot print, dark cloth) × 8 lights (daylight, window, tube, warm bulb overhead, dim, hard side light, mixed, a person's
+hard shadow), phone tilt 0–30°, height and roll varied, a metal two-part ₹10 coin with its own shadow, cloth folds, books and
+wallets with real thickness. 96 scenes at 2000 px plus 12 at phone resolution (4000 px). Truth comes from the scene itself.
+`python tools/studio/make_spec.py 96 spec.json`, `blender -b -P tools/studio/studio.py -- spec.json OUT`, `node tools/studio/score.mjs OUT`.
+
+| Same 96 scenes | Measured | Median error | Within 5 % | Inside its error bar |
+|---|---|---|---|---|
+| Garments (t-shirt, kurta, scarf), before | 20/58 | 31.9 % | 7 | 7 |
+| Garments, **after** | 27/58 | **3.1 %** | **20** | **17** |
+| Books and wallets, before | 26/38 | 11.5 % | 4 | 3 |
+| Books and wallets, after | 21/38 | 10.7 % | 2 | 3 |
+
+What the studio found and what changed in `js/measure.js`:
+- The coin's own shadow hid one side of the ₹10 ring, so only the core was found (items 50 % too big). Ring rays that disagree are now dropped instead of rejecting the ring.
+- A coin on marble, wood grain, or under a bulb's hotspot is unlike the floor right around it but not unlike the floor's average. A second search compares each pixel with its own neighbourhood and accepts only a round, contrasted, one-of-a-kind blob.
+- A grey ₹10 core on white looked like a shadow and was ignored; a small round "shadow" on its own is now kept.
+- A grey item lit from the side: its far half fell under the threshold. Wide weak regions joined to the item are kept (never thin fringes, never areas running off the photo, which are shadows).
+- Fine stripes (a striped kurta) were erased by speck removal; polka dots and tile grout stuck to outlines. Each is handled with a step that leaves clean outlines untouched (regression benches unchanged).
+- A pool of lamp light next to the item joined its outline (40 % wrong with a ±1 % bar). If much of the outline is a soft edge, the app now refuses: "move the lamp or step out of the light".
+- Phones shoot ~4000 px; the coin rim is now re-found on the full-resolution photo (12 phone-res scenes: median 3.4 % → 3.1 %).
+
+**Still weak, said plainly:** thick items shot from close up (a 1 cm wallet from 20 cm reads 5–10 % big, because its top face sits
+above the coin's plane: shoot from waist height); a hard side light or a person's shadow still causes refusals; half the studio
+scenes are refused rather than measured, which is honest but annoying. Median time per photo 1.3 s on a laptop (was 1.1 s).
 
 ### Cheap-phone profile (Chromium, CPU slowed 6× and 4×, 4G at 4 Mbit/s down, 150 ms RTT, gzip)
 

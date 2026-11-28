@@ -41,7 +41,7 @@ export function measure(cv, img, opts = {}) {
   const mats = [];
   const keep = (m) => (mats.push(m), m);
   try {
-    let src = keep(cv.matFromImageData(img));
+    let src = keep(cv.matFromImageData(img)); const full = src;
     const s = Math.min(1, MAX_SIDE / Math.max(src.cols, src.rows));
     if (s < 1) { const d = keep(new cv.Mat()); cv.resize(src, d, new cv.Size(Math.round(src.cols * s), Math.round(src.rows * s)), 0, 0, cv.INTER_AREA); src = d; }
     const W = src.cols, H = src.rows, N = W * H;
@@ -71,36 +71,106 @@ export function measure(cv, img, opts = {}) {
     const D = det(M); let c = [mL, 0, 0];
     if (Math.abs(D) > 1e-9) c = [0, 1, 2].map((k) => det(M.map((row, r) => row.map((val, j) => (j === k ? v[r] : val)))) / D);
     const bgL = (i) => c[0] + c[1] * ((i % W) / W) + c[2] * (Math.floor(i / W) / H);
-    const dist = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      const bl0 = bgL(i), da = A[i] - mA, db = B[i] - mB, chroma = Math.sqrt(da * da + db * db);
-      // Shadow suppression: darker than the surface by 8-45% with the same hue = cast shadow, not object
-      const ratio = L[i] / Math.max(1, bl0);
-      const shadow = ratio > 0.55 && ratio < 0.92 && chroma < 5 + 10 * (1 - ratio);
-      const dl = shadow ? 0 : (L[i] - bl0) * 0.6;
-      dist[i] = Math.sqrt(dl * dl + da * da + db * db);
+    // Object/background separation, done twice: pass 1 models the surface from the photo border (flat colour + a linear
+    // light gradient); pass 2 refits it on every pixel pass 1 called "surface", with a curved (quadratic) light falloff,
+    // which a window, a desk lamp or a bulb's hotspot produce (virtual-studio finding: a coin vanished into a lit wood table).
+    function segment(bgL, bgA, bgB, sample) {
+      const dist = new Float32Array(N), shadowPx = new Uint8Array(N), dlFull = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const bl0 = bgL(i), da = A[i] - bgA(i), db = B[i] - bgB(i), chroma = Math.sqrt(da * da + db * db);
+        // Shadow suppression: darker than the surface by 8-45% with the same hue = cast shadow, not object
+        const ratio = L[i] / Math.max(1, bl0);
+        const shadow = ratio > 0.55 && ratio < 0.92 && chroma < 5 + 10 * (1 - ratio);
+        dlFull[i] = (L[i] - bl0) * 0.6; if (shadow) shadowPx[i] = 255;
+        const dl = shadow ? 0 : dlFull[i];
+        dist[i] = Math.sqrt(dl * dl + da * da + db * db);
+      }
+      // A cast shadow is a thin fringe around an item. A wide "shadow-coloured" region is a grey or black item on a light
+      // surface (virtual-studio finding: a grey scarf vanished in half): give those pixels back their real contrast.
+      const sm = new cv.Mat(H, W, cv.CV_8UC1); sm.data.set(shadowPx);
+      const k = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(5, 5)); cv.morphologyEx(sm, sm, cv.MORPH_OPEN, k);
+      const cs = new cv.MatVector(), hh = new cv.Mat(); cv.findContours(sm, cs, hh, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+      const back = cv.Mat.zeros(H, W, cv.CV_8UC1); const wide = 0.012 * Math.max(W, H); let any = false;
+      for (let i = 0; i < cs.size(); i++) { const c = cs.get(i); const a = cv.contourArea(c), per = cv.arcLength(c, true);
+        // a band running off the photo is a person's shadow, not a grey item
+        const br = cv.boundingRect(c), edge = br.x <= 1 || br.y <= 1 || br.x + br.width >= W - 1 || br.y + br.height >= H - 1;
+        // a small round "shadow" on its own is a grey coin (a ₹10 core under a tube light reads as a shadow on white)
+        let round = false;
+        if (!edge && a > N * 0.00003 && a < N * 0.003 && c.rows >= 20) { const e = cv.fitEllipse(c), fl = a / Math.max(1, Math.PI * e.size.width * e.size.height / 4);
+          round = Math.abs(1 - fl) < 0.1 && Math.min(e.size.width, e.size.height) > 0.35 * Math.max(e.size.width, e.size.height); }
+        if (round || (!edge && a > N * 0.002 && 2 * a / Math.max(1, per) > wide)) { cv.drawContours(back, cs, i, new cv.Scalar(255), -1); any = true; } c.delete(); }
+      if (any) { const bd2 = back.data; for (let i = 0; i < N; i++) if (bd2[i] && shadowPx[i]) { const da = A[i] - bgA(i), db = B[i] - bgB(i); dist[i] = Math.sqrt(dlFull[i] * dlFull[i] + da * da + db * db); } }
+      sm.delete(); k.delete(); cs.delete(); hh.delete(); back.delete();
+      const bd = sample.map((i) => dist[i]);
+      // robust to an item touching the border: median + spread, not a high quantile
+      const q50 = quantile(bd, 0.5), q75 = quantile(bd, 0.75);
+      return { dist, thr: Math.max(10, q50 + 7 * (q75 - q50) + 4), bgNoise: q50 };
     }
-    const bd = bidx.map((i) => dist[i]);
-    // robust to an item touching the border: median + spread, not a high quantile
-    const q50 = quantile(bd, 0.5), q75 = quantile(bd, 0.75);
-    const thr = Math.max(10, q50 + 7 * (q75 - q50) + 4);
-    const bgNoise = quantile(bd, 0.5);
-    if (bgNoise > 14) return fail('busy_background', 'Background is too busy. Put the item and coin on a plain sheet, floor or table.', { blur });
-
-    const mask = keep(new cv.Mat(H, W, cv.CV_8UC1));
-    const md = mask.data; for (let i = 0; i < N; i++) md[i] = dist[i] > thr ? 255 : 0;
     const k5 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(5, 5)));
-    cv.morphologyEx(mask, mask, cv.MORPH_OPEN, k5);
     const k9 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(9, 9)));
-    cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, k9);
+    const mask = keep(new cv.Mat(H, W, cv.CV_8UC1)); const md = mask.data;
+    // Hysteresis: weak pixels (over ~0.45 x threshold) count when they join strong ones. Virtual-studio finding: under a side
+    // light a grey kurta's far half sits just under the threshold and the outline broke in two.
+    const lab32 = keep(new cv.Mat()), weak = keep(new cv.Mat(H, W, cv.CV_8UC1)), k15 = keep(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(15, 15)));   // square: separable, fast
+    const toMask = (seg) => {
+      const lo = Math.max(seg.thr * 0.45, seg.bgNoise * 1.8 + 2), wd = weak.data;
+      for (let i = 0; i < N; i++) { const v = seg.dist[i]; md[i] = v > seg.thr ? 255 : 0; wd[i] = v > lo && v <= seg.thr ? 255 : 0; }
+      // A striped kurta is thin lines a few px apart: the opening that removes specks would erase it. If closing first
+      // keeps far more, use that; otherwise keep the plain opening (closing first glues shadow fringe onto outlines).
+      const m2 = new cv.Mat(); cv.morphologyEx(mask, m2, cv.MORPH_CLOSE, k5); cv.morphologyEx(m2, m2, cv.MORPH_OPEN, k5);
+      cv.morphologyEx(mask, mask, cv.MORPH_OPEN, k5);
+      if (cv.countNonZero(m2) > 1.3 * cv.countNonZero(mask) + N * 0.001) m2.copyTo(mask); m2.delete();
+      // only wide weak regions (a whole dim sleeve), never the thin soft fringe along every edge, which would grow outlines
+      cv.morphologyEx(weak, weak, cv.MORPH_OPEN, k15);
+      if (cv.countNonZero(weak)) {      // weak areas that run off the photo are light and shadow on the floor, not the item
+        const wl = new cv.Mat(), nw = cv.connectedComponents(weak, wl, 8, cv.CV_32S), wl2 = wl.data32S, offEdge = new Uint8Array(nw);
+        for (let x = 0; x < W; x++) { offEdge[wl2[x]] = 1; offEdge[wl2[(H - 1) * W + x]] = 1; }
+        for (let y = 0; y < H; y++) { offEdge[wl2[y * W]] = 1; offEdge[wl2[y * W + W - 1]] = 1; }
+        for (let i = 0; i < N; i++) if (wd[i] && offEdge[wl2[i]]) wd[i] = 0; wl.delete();
+      }
+      if (cv.countNonZero(weak)) {
+        for (let i = 0; i < N; i++) if (wd[i]) md[i] = 128;
+        const n = cv.connectedComponents(mask, lab32, 8, cv.CV_32S), ld = lab32.data32S, strong = new Uint8Array(n);
+        for (let i = 0; i < N; i++) if (md[i] === 255) strong[ld[i]] = 1;
+        for (let i = 0; i < N; i++) md[i] = md[i] && strong[ld[i]] ? 255 : 0;
+      }
+      cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, k9);
+    };
+    // Pass 1 runs on a 1-in-4 grid only (it just has to find where the surface is), so the two passes cost about one.
+    let seg = null;
+    {
+      const g = 4, w4 = Math.floor(W / g), h4 = Math.floor(H / g), small = new cv.Mat(h4, w4, cv.CV_8UC1), sd = small.data;
+      const bd1 = bidx.map((i) => { const bl0 = bgL(i), da = A[i] - mA, db = B[i] - mB, dl = (L[i] - bl0) * 0.6; return Math.sqrt(dl * dl + da * da + db * db); });
+      const t1 = Math.max(10, quantile(bd1, 0.5) + 7 * (quantile(bd1, 0.75) - quantile(bd1, 0.5)) + 4);
+      for (let y = 0; y < h4; y++) for (let x = 0; x < w4; x++) {
+        const i = (y * g) * W + x * g, bl0 = bgL(i), da = A[i] - mA, db = B[i] - mB, ratio = L[i] / Math.max(1, bl0);
+        const dl = (L[i] - bl0) * 0.6;   // no shadow rule here: shadows and grey items are kept OUT of the surface samples
+        sd[y * w4 + x] = Math.sqrt(dl * dl + da * da + db * db) > t1 ? 255 : 0;
+      }
+      const kd = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(9, 9)); cv.dilate(small, small, kd);
+      const smp = []; for (let y = 0; y < h4; y++) for (let x = 0; x < w4; x++) if (!sd[y * w4 + x] && ((x * 7 + y * 3) % 5 === 0)) smp.push((y * g) * W + x * g);
+      small.delete(); kd.delete();
+      if (smp.length > 400) {
+        const cl = quadFit(smp, L, W, H), ca = quadFit(smp, A, W, H), cb = quadFit(smp, B, W, H);
+        if (cl && ca && cb) {
+          const q = (c) => (i) => { const x = (i % W) / W, y = Math.floor(i / W) / H; return c[0] + c[1] * x + c[2] * y + c[3] * x * x + c[4] * x * y + c[5] * y * y; };
+          seg = segment(q(cl), q(ca), q(cb), smp);
+        }
+      }
+    }
+    if (seg) { toMask(seg); if (cv.countNonZero(mask) < N * 0.002) seg = null; }   // curved fit swallowed the item: use the flat one
+    if (!seg) { seg = segment(bgL, () => mA, () => mB, bidx); toMask(seg); }
+    const { dist, thr, bgNoise } = seg;
+    if (opts.probe) opts.probe.out = { thr, bgNoise, v: opts.probe.pts.map(([x, y]) => +dist[Math.round(y) * W + Math.round(x)].toFixed(1)) };
+    if (bgNoise > 14) return fail('busy_background', 'Background is too busy. Put the item and coin on a plain sheet, floor or table.', { blur });
 
     const contours = keep(new cv.MatVector()), hier = keep(new cv.Mat());
     cv.findContours(mask, contours, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
-    const minA = N * 0.00012;
+    const minA = N * 0.00003; // ~10 px across at 2000 px: a coin shot from table height for a long kurta
     const blobs = [];
     for (let i = 0; i < contours.size(); i++) {
       const ct = contours.get(i); const area = cv.contourArea(ct);
-      if (area < minA) { ct.delete(); continue; }
+      if (area < minA) { if (opts.debug && area > 30) (opts.small = opts.small || []).push([Math.round(area), cv.boundingRect(ct).x, cv.boundingRect(ct).y]); ct.delete(); continue; }
       const hull = new cv.Mat(); cv.convexHull(ct, hull); const solidity = area / Math.max(1, cv.contourArea(hull)); hull.delete();
       const r = cv.boundingRect(ct);
       const touches = r.x <= 1 || r.y <= 1 || r.x + r.width >= W - 1 || r.y + r.height >= H - 1;
@@ -111,32 +181,95 @@ export function measure(cv, img, opts = {}) {
     if (!blobs.length) return fail('nothing_found', 'Nothing found on the surface. Place the item and the coin on a plain background.', { blur });
 
     // ---- The Coin: the most ellipse-like, convex, solid blob that is smaller than the product ----
-    let coin = null, best = -1;
-    const largest = Math.max(...blobs.map((b) => b.area));
+    const cands = [];
     for (const b of blobs) {
       if (!b.ell || b.touches) continue;
       const ax = [b.ell.size.width, b.ell.size.height]; const ratio = Math.min(...ax) / Math.max(...ax);
       if (ratio < 0.35) continue; // steep views are still coins; the tilt gate below decides
       const fillErr = Math.abs(1 - b.fill);
       if (fillErr > 0.06 + 1.5 / Math.sqrt(b.area) || b.solidity < 0.93) continue; // small coins: pixel steps
-      if (b.area > largest * 0.6 && blobs.length > 1 && b.area === largest) continue;
-      const score = (1 - fillErr) * b.solidity * ratio;
-      if (score > best) { best = score; coin = b; }
+      b.score = (1 - fillErr) * b.solidity * ratio; b.lab = blobLab(b, L, A, B, W); cands.push(b);
     }
-    if (!coin) return fail('coin_missing', 'Coin not found. Put a ₹10 coin flat next to the item, fully visible and not touching it.', { blur });
+    // Virtual-studio finding: printed dots on a bedsheet, or sequins on a scarf, are round too. The coin is the round thing
+    // that is NOT repeated: if several look-alikes share a colour, only a candidate clearly unlike them can be the coin.
+    let pool = cands, dotD = 0;
+    const alike = (a, b) => b.area > a.area / 3 && b.area < a.area * 3;
+    const top = [...cands].sort((a, b) => b.score - a.score)[0];
+    if (top) {
+      const twins = cands.filter((c) => c !== top && alike(top, c));
+      if (twins.length >= 3) {
+        dotD = 2 * Math.sqrt(median(twins.map((c) => c.area)) / Math.PI);
+        const ref = [0, 1, 2].map((k) => median(twins.map((c) => c.lab[k])));
+        if (opts.debug) opts.cands = { ref: ref.map((v) => +v.toFixed(1)), c: cands.map((c) => [Math.round(c.ell.center.x), Math.round(c.ell.center.y), Math.round(c.area), +c.score.toFixed(2), c.lab.map((v) => +v.toFixed(0)), +deltaE(c.lab, ref).toFixed(0)]) };
+        pool = cands.filter((c) => deltaE(c.lab, ref) > 15 && cands.filter((o) => o !== c && alike(c, o) && deltaE(o.lab, c.lab) < 12).length < 2);
+      }
+    }
+    let coin = null, best = -1, coinDist = dist, how0 = 'surface';
+    for (const b of pool) if (b.score > best) { best = b.score; coin = b; }
+    // Virtual-studio finding: a small coin on marble, wood grain or under a bulb's hotspot differs from the floor right
+    // around it, but not from the floor's average. Second look: compare every pixel with its own neighbourhood.
+    if (!coin && blobs.length) {
+      const lc = coinLocal(cv, L, A, B, W, H, blobs, minA);
+      if (lc) { coin = lc.blob; coinDist = lc.dist; how0 = 'local'; }
+      else if (top && pool !== cands) return fail('busy_background', 'The surface has round dots or prints that look like coins. Put the item and coin on a plain sheet or floor.', { blur });
+    }
+    if (!coin) return fail('coin_missing', 'Coin not found. Put a ₹10 coin flat next to the item, fully visible and not touching it.', { blur, ...(opts.debug ? { thr, bgNoise, blobs: blobs.map((b) => ({ area: b.area, solidity: +b.solidity.toFixed(3), fill: +b.fill.toFixed(3), touches: b.touches, cx: b.rect.x + b.rect.width / 2, cy: b.rect.y + b.rect.height / 2, ratio: b.ell ? +(Math.min(b.ell.size.width, b.ell.size.height) / Math.max(b.ell.size.width, b.ell.size.height)).toFixed(3) : null })) } : {}) });
     const others = blobs.filter((b) => b !== coin).sort((a, b) => b.area - a.area);
-    if (!others.length) return fail('product_missing', 'Only the coin was found. Put the item in the frame next to the coin.', { blur });
-    const prod = others[0];
+    if (!others.length || others[0].area < coin.area * 4) return fail('product_missing', 'The coin is there but the item does not stand out from the surface. Lay it on a sheet of a different colour.', { blur });
+    let prod = others[0];
+    // Printed surface: dots that touch the item join its outline as bumps (virtual studio and scorecard: +1 cm on every
+    // item on a polka-dot sheet). An opening one dot wide removes bumps that size and leaves the item's own shape.
+    // Same for thin spurs: a tile's grout line or a strip of shadow that joins the outline through a narrow neck. Only
+    // pieces bigger than corner rounding are cut away, so a clean outline is left exactly as it was.
+    const spur = dotD > 3 ? dotD * 1.6 : 0.04 * Math.min(prod.rect.width, prod.rect.height);
+    if (spur >= 5 && !prod.touches) {
+      const pm = keep(cv.Mat.zeros(H, W, cv.CV_8UC1)), mv = keep(new cv.MatVector()); mv.push_back(prod.ct);
+      cv.drawContours(pm, mv, 0, new cv.Scalar(255), -1);
+      const kk = Math.round(spur) | 1;
+      // work only on the item's box (a big round kernel over the whole photo cost seconds on a phone)
+      const r0 = prod.rect, bx = Math.max(0, r0.x - kk), by = Math.max(0, r0.y - kk), rr = new cv.Rect(bx, by, Math.min(W, r0.x + r0.width + kk) - bx, Math.min(H, r0.y + r0.height + kk) - by);
+      const pr = keep(pm.roi(rr)), op = keep(cv.Mat.zeros(H, W, cv.CV_8UC1)), opr = keep(op.roi(rr)), tmp = keep(new cv.Mat());
+      // as repeated 3x3 steps (an octagon of the same size): a big round kernel costs about a second on a phone
+      const it = Math.max(1, Math.round(kk / 2)), k3 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3))), anc = new cv.Point(-1, -1);
+      cv.erode(pr, tmp, k3, anc, it); cv.dilate(tmp, tmp, k3, anc, it); tmp.copyTo(opr);
+      if (dotD > 3) op.copyTo(pm);
+      else {
+        const df = keep(new cv.Mat()); cv.subtract(pm, op, df);
+        const lb = keep(new cv.Mat()), stt = keep(new cv.Mat()), cen = keep(new cv.Mat()), nl = cv.connectedComponentsWithStats(df, lb, stt, cen, 8, cv.CV_32S);
+        const big = new Uint8Array(nl); let anyBig = false;
+        for (let l = 1; l < nl; l++) if (stt.intAt(l, cv.CC_STAT_AREA) > 0.3 * kk * kk) { big[l] = 1; anyBig = true; }
+        if (anyBig) { const ld = lb.data32S, pd = pm.data; for (let i = 0; i < N; i++) if (big[ld[i]]) pd[i] = 0; }
+      }
+      const c2 = keep(new cv.MatVector()), h2 = keep(new cv.Mat()); cv.findContours(pm, c2, h2, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+      let bi = -1, ba = 0; for (let i = 0; i < c2.size(); i++) { const a = cv.contourArea(c2.get(i)); if (a > ba) { ba = a; bi = i; } }
+      if (bi >= 0 && ba > prod.area * 0.85) prod = { ...prod, ct: c2.get(bi), area: ba };
+    }
     if (prod.touches) return fail('product_cut', 'The item runs off the edge of the photo. Step back so the whole item is in frame.', { blur });
+    // Virtual-studio finding: a bulb right above the item makes a bright pool on the floor that joins the item's outline.
+    // A real edge is sharp; the edge of a pool of light is soft. If much of the outline is soft, refuse.
+    {
+      const gx = keep(new cv.Mat()), gy = keep(new cv.Mat()), g3 = keep(new cv.Mat()); cv.GaussianBlur(gray, g3, new cv.Size(3, 3), 0);
+      cv.Sobel(g3, gx, cv.CV_32F, 1, 0, 3); cv.Sobel(g3, gy, cv.CV_32F, 0, 1, 3); const X = gx.data32F, Y = gy.data32F, cp = prod.ct.data32S;
+      const n = cp.length / 2, st = Math.max(1, Math.floor(n / 400)), gs = [];
+      for (let k = 0; k < n; k += st) { const x0 = cp[2 * k], y0 = cp[2 * k + 1]; let m = 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = x0 + dx, y = y0 + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; m = Math.max(m, X[i] * X[i] + Y[i] * Y[i]); }
+        gs.push(Math.sqrt(m)); }
+      const gmed = quantile(gs, 0.75), soft = gs.filter((v) => v < 0.2 * gmed).length / Math.max(1, gs.length);
+      if (opts.debug) opts.soft = +soft.toFixed(3);
+      if (soft > (opts.softMax ?? 0.38)) return fail('glare', 'Part of the outline looks like a patch of light or shadow, not the item. Move the lamp or step out of the light and retake.', { blur });
+    }
 
     // ---- Sub-pixel coin rim: 180 rays from the rough centre, strongest outward drop in the
     // background-distance map = true metal edge (ignores the soft cast shadow), ellipse refit ----
-    let refined = refineCoin(cv, dist, W, H, coin.ell);
+    let refined = refineCoin(cv, coinDist, W, H, coin.ell);
     if (refined) coin.ell = refined.ell;
     // Two-metal ₹10/₹20 coins: on a gold-ish surface (wood, warm light) the outer ring can melt into the floor and only the
     // silver core is found, so everything would read ~1.4x too big. Look for a uniform ring just outside the found rim.
     const ring = outerRing(cv, L, A, B, W, H, coin.ell);
     if (ring) { coin.ell = ring.ell; refined = ring; }
+    // Phones shoot ~4000 px but we work at 2000: re-find the coin rim on the full-resolution photo, where a 25 px coin is
+    // 50 px and one pixel of rim error is half as large a share of the scale.
+    if (s < 1) { const fr = coinFullRes(cv, full, s, coin.ell); if (fr) { coin.ell = fr.ell; refined = fr; } }
     const rim = refined ? refined.pts : ellipsePoints(coin.ell, 90);
     const major = Math.max(coin.ell.size.width, coin.ell.size.height);
     const minorPx = Math.min(coin.ell.size.width, coin.ell.size.height);
@@ -257,7 +390,7 @@ export function measure(cv, img, opts = {}) {
       ok: true,
       length_cm: +(lenMm / 10).toFixed(1), width_cm: +(widMm / 10).toFixed(1),
       body_width_cm: +bodyWidthCm.toFixed(1), garment_length_cm: +garmentLenCm.toFixed(1), garment_like: garmentLike, area_cm2: +(Math.abs(polyArea(P)) / 100).toFixed(0),
-      tilt_deg: +tiltDeg.toFixed(1), stretch: +stretch.toFixed(3), px_per_mm: +pxPerMm.toFixed(3), correction: how,
+      tilt_deg: +tiltDeg.toFixed(1), stretch: +stretch.toFixed(3), px_per_mm: +pxPerMm.toFixed(3), correction: how, coin_found: how0,
       level_gap_deg: levelGap == null ? null : +levelGap.toFixed(1), same_plane: plane.status, flags,
       err_parts: { round: +roundErr.toFixed(1), rim: +rimErr.toFixed(2), focal: +focalErr.toFixed(2), angle: +dirErr.toFixed(2), ambiguity: +ambErr.toFixed(2) },
       outline_mm: P.filter((_, i) => i % Math.max(1, Math.floor(P.length / 48)) === 0).map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]),
@@ -316,12 +449,103 @@ function outerRing(cv, L, A, B, W, H, ell) {
   if (radii.length < RAYS * 0.85) return null;
   const sr = [...radii].sort((x, y) => x - y), med = sr[sr.length >> 1];
   if (med < 1.25 || med > 1.7) return null;                                   // ₹10 core:ring diameters sit around 1:1.4
-  if (sr[Math.floor(sr.length * 0.85)] - sr[Math.floor(sr.length * 0.15)] > 0.05 + 1.5 / Math.min(a, b)) return null; // must be a clean concentric ring
-  const m = cv.matFromArray(pts.length / 2, 1, cv.CV_32FC2, pts); const e = cv.fitEllipse(m); m.delete();
-  return { ell: e, pts };
+  // must be a clean concentric ring on most rays (the coin's own cast shadow can spoil one side: drop those rays)
+  const tol = 0.04 + 1.5 / Math.min(a, b), good = [];
+  radii.forEach((r, j) => { if (Math.abs(r - med) < tol) good.push(pts[2 * j], pts[2 * j + 1]); });
+  if (good.length / 2 < RAYS * 0.65) return null;
+  const m = cv.matFromArray(good.length / 2, 1, cv.CV_32FC2, good); const e = cv.fitEllipse(m); m.delete();
+  return { ell: e, pts: good };
 }
 
 // Map the corrected (mm) rectangle corners back to image pixels for drawing
+// least-squares quadratic surface v = c0 + c1 x + c2 y + c3 x² + c4 xy + c5 y² over sample pixels (x, y in 0..1)
+// Coin search against each pixel's own neighbourhood (normalised box filter that ignores the item), for coins that
+// the whole-photo surface model misses. Returns a coin-like blob only if it is round, solid, clearly contrasted and unique.
+function coinLocal(cv, L, A, B, W, H, blobs, minA) {
+  const N = W * H, prod = blobs.reduce((a, b) => (b.area > a.area ? b : a));
+  const ex = cv.Mat.zeros(H, W, cv.CV_8UC1); const cs = new cv.MatVector(); cs.push_back(prod.ct);
+  cv.drawContours(ex, cs, 0, new cv.Scalar(255), -1); cs.delete();
+  const kd = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(31, 31)); cv.dilate(ex, ex, kd); kd.delete();
+  const K = (Math.round(0.03 * Math.max(W, H)) | 1), ks = new cv.Size(K, K), ed = ex.data;
+  const w = new cv.Mat(H, W, cv.CV_32FC1), wd = w.data32F; for (let i = 0; i < N; i++) wd[i] = ed[i] ? 0 : 1;
+  const den = new cv.Mat(); cv.boxFilter(w, den, -1, ks); const dd = den.data32F;
+  const ch = [L, A, B].map((V) => { const m = new cv.Mat(H, W, cv.CV_32FC1), md = m.data32F; for (let i = 0; i < N; i++) md[i] = V[i] * wd[i];
+    const o = new cv.Mat(); cv.boxFilter(m, o, -1, ks); m.delete(); const r = Float32Array.from(o.data32F); o.delete(); return r; });
+  const dist = new Float32Array(N);
+  for (let i = 0; i < N; i++) { if (ed[i] || dd[i] < 0.2) continue; const q = 1 / dd[i];
+    const dl = (L[i] - ch[0][i] * q) * 0.6, da = A[i] - ch[1][i] * q, db = B[i] - ch[2][i] * q; dist[i] = Math.sqrt(dl * dl + da * da + db * db); }
+  w.delete(); den.delete();
+  const smp = []; for (let i = 0; i < N; i += 97) if (!ed[i]) smp.push(dist[i]);
+  const q50 = quantile(smp, 0.5), q90 = quantile(smp, 0.9), q99 = quantile(smp, 0.99);
+  const maxA = prod.area / 4, found = [];
+  const bin = new cv.Mat(H, W, cv.CV_8UC1), bd = bin.data, k3 = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3));
+  for (const t of [Math.max(8, q99), Math.max(8, q90 * 2 + 4), Math.max(8, (q99 + q90) / 2)]) {
+    for (let i = 0; i < N; i++) bd[i] = dist[i] > t ? 255 : 0;
+    cv.morphologyEx(bin, bin, cv.MORPH_OPEN, k3);
+    const ct = new cv.MatVector(), hh = new cv.Mat(); cv.findContours(bin, ct, hh, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+    for (let j = 0; j < ct.size(); j++) {
+      const c = ct.get(j), area = cv.contourArea(c);
+      if (area < minA || area > maxA || c.rows < 20) { c.delete(); continue; }
+      const r = cv.boundingRect(c); if (r.x <= 1 || r.y <= 1 || r.x + r.width >= W - 1 || r.y + r.height >= H - 1) { c.delete(); continue; }
+      const hull = new cv.Mat(); cv.convexHull(c, hull); const solidity = area / Math.max(1, cv.contourArea(hull)); hull.delete();
+      const ell = cv.fitEllipse(c), fill = area / Math.max(1, Math.PI * ell.size.width * ell.size.height / 4);
+      const ratio = Math.min(ell.size.width, ell.size.height) / Math.max(ell.size.width, ell.size.height);
+      if (ratio < 0.35 || Math.abs(1 - fill) > 0.06 + 1.5 / Math.sqrt(area) || solidity < 0.93) { c.delete(); continue; }
+      let sIn = 0, nIn = 0; for (let y = r.y; y < r.y + r.height; y++) for (let x = r.x; x < r.x + r.width; x++) { const i = y * W + x; if (bd[i]) { sIn += dist[i]; nIn++; } }
+      const contrast = sIn / Math.max(1, nIn);
+      if (found.some((f) => Math.hypot(f.ell.center.x - ell.center.x, f.ell.center.y - ell.center.y) < Math.max(f.ell.size.width, 4) / 2)) { c.delete(); continue; }
+      found.push({ ct: c, area, solidity, ell, fill, touches: false, rect: r, contrast, score: (1 - Math.abs(1 - fill)) * solidity * ratio * Math.min(1, contrast / (3 * q90 + 6)) });
+    }
+    ct.delete(); hh.delete();
+  }
+  bin.delete(); k3.delete(); ex.delete();
+  const keepCt = (b) => { found.forEach((f) => { if (f !== b) f.ct.delete(); }); return b; };
+  if (!found.length) return null;
+  // must be one of a kind: marble flecks and print dots repeat
+  const alike = (a, b) => b.area > a.area / 3 && b.area < a.area * 3;
+  const top = found.sort((a, b) => b.score - a.score)[0];
+  if (top.contrast < Math.max(12, 2.5 * q90) || top.score < 0.5 || found.filter((f) => f !== top && alike(top, f) && f.score > 0.6 * top.score).length >= 2) { keepCt(null); return null; }
+  return { blob: keepCt(top), dist };
+}
+function coinFullRes(cv, full, s, ell) {
+  const k = 1 / s, cx = ell.center.x * k, cy = ell.center.y * k, R = Math.max(ell.size.width, ell.size.height) / 2 * k;
+  const x0 = Math.max(0, Math.floor(cx - 2.2 * R)), y0 = Math.max(0, Math.floor(cy - 2.2 * R));
+  const x1 = Math.min(full.cols, Math.ceil(cx + 2.2 * R)), y1 = Math.min(full.rows, Math.ceil(cy + 2.2 * R)), w = x1 - x0, h = y1 - y0;
+  if (w < 2 * R || h < 2 * R) return null;
+  const sub = full.roi(new cv.Rect(x0, y0, w, h)), roi = sub.clone(); sub.delete(); const d = roi.data, step = w * 4, n = w * h;
+  const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = y * step + x * 4, l = labOf(d[p], d[p + 1], d[p + 2]), i = y * w + x; L[i] = l[0]; A[i] = l[1]; B[i] = l[2]; }
+  roi.delete();
+  const bl = [], ba = [], bb = [];                              // the floor right around the coin (median: ignores the item's edge)
+  for (let q = 0; q < 240; q++) { const a = q / 240 * 2 * Math.PI, r = R * (1.6 + 0.4 * (q % 3) / 2), x = Math.round(cx - x0 + r * Math.cos(a)), y = Math.round(cy - y0 + r * Math.sin(a));
+    if (x >= 0 && y >= 0 && x < w && y < h) { const i = y * w + x; bl.push(L[i]); ba.push(A[i]); bb.push(B[i]); } }
+  if (bl.length < 120) return null;
+  const mL = median(bl), mA = median(ba), mB = median(bb), dist = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const dl = (L[i] - mL) * 0.6, da = A[i] - mA, db = B[i] - mB; dist[i] = Math.sqrt(dl * dl + da * da + db * db); }
+  const e0 = { center: { x: cx - x0, y: cy - y0 }, size: { width: ell.size.width * k, height: ell.size.height * k }, angle: ell.angle };
+  const r = refineCoin(cv, dist, w, h, e0); if (!r) return null;
+  const e = r.ell, maj0 = Math.max(ell.size.width, ell.size.height), maj1 = Math.max(e.size.width, e.size.height) * s;
+  if (Math.abs(maj1 / maj0 - 1) > 0.08) return null;           // disagrees with the 2000 px fit: keep that one
+  const pts = r.pts.map((v, i) => (v + (i % 2 ? y0 : x0)) * s);
+  return { ell: { center: { x: (e.center.x + x0) * s, y: (e.center.y + y0) * s }, size: { width: e.size.width * s, height: e.size.height * s }, angle: e.angle }, pts, fullRes: true };
+}
+function quadFit(idx, V, W, H) {
+  const M = Array.from({ length: 6 }, () => new Float64Array(7));
+  for (const i of idx) { const x = (i % W) / W, y = Math.floor(i / W) / H, f = [1, x, y, x * x, x * y, y * y], v = V[i];
+    for (let r = 0; r < 6; r++) { for (let c = 0; c < 6; c++) M[r][c] += f[r] * f[c]; M[r][6] += f[r] * v; } }
+  for (let c = 0; c < 6; c++) { let p = c; for (let r = c + 1; r < 6; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]]; if (Math.abs(M[c][c]) < 1e-12) return null;
+    for (let r = 0; r < 6; r++) if (r !== c) { const k = M[r][c] / M[c][c]; for (let j = c; j < 7; j++) M[r][j] -= k * M[c][j]; } }
+  return M.map((row, r) => row[6] / row[r]);
+}
+function blobLab(b, L, A, B, W) {      // mean colour of the inner part of a blob's fitted ellipse
+  const e = b.ell, rx = e.size.width / 2 * 0.6, ry = e.size.height / 2 * 0.6, t = e.angle * Math.PI / 180, out = [0, 0, 0]; let n = 0;
+  for (let k = 0; k < 40; k++) { const u = (k / 40) * 2 * Math.PI, rr = (k % 2) ? 1 : 0.5;
+    const x = Math.round(e.center.x + rr * (rx * Math.cos(u) * Math.cos(t) - ry * Math.sin(u) * Math.sin(t))), y = Math.round(e.center.y + rr * (rx * Math.cos(u) * Math.sin(t) + ry * Math.sin(u) * Math.cos(t)));
+    const i = y * W + x; if (i < 0 || i >= L.length) continue; out[0] += L[i]; out[1] += A[i]; out[2] += B[i]; n++; }
+  return out.map((v) => v / Math.max(1, n));
+}
+const deltaE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 function rectPoints(rr, pxPerMm, Hinv) {
   const a = rr.angle * Math.PI / 180, cx = rr.center.x, cy = rr.center.y, w = rr.size.width / 2, h = rr.size.height / 2;
   const ca = Math.cos(a), sa = Math.sin(a);
