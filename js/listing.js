@@ -3,7 +3,7 @@
 import { COLOUR_HI, SIZE_CHART } from './verify.js';
 
 const CAT = { kurta: ['Kurta', 'कुर्ता'], tshirt: ['T-shirt', 'टी-शर्ट'], shirt: ['Shirt', 'शर्ट'], saree: ['Saree', 'साड़ी'], scarf: ['Scarf / Dupatta', 'दुपट्टा'],
-  dress: ['Dress', 'ड्रेस'], bag: ['Bag', 'बैग'], wallet: ['Wallet', 'बटुआ'], book: ['Book', 'किताब'], box: ['Box', 'डिब्बा'], towel: ['Towel', 'तौलिया'], bedsheet: ['Bedsheet', 'चादर'] };
+  dress: ['Dress', 'ड्रेस'], shorts: ['Shorts', 'शॉर्ट्स'], trousers: ['Trousers', 'पैंट'], socks: ['Socks', 'मोज़े'], bag: ['Bag', 'बैग'], wallet: ['Wallet', 'बटुआ'], book: ['Book', 'किताब'], box: ['Box', 'डिब्बा'], towel: ['Towel', 'तौलिया'], bedsheet: ['Bedsheet', 'चादर'] };
 const MAT_HI = { cotton: 'सूती', silk: 'रेशमी', polyester: 'पॉलिएस्टर', wool: 'ऊनी', leather: 'चमड़ा', linen: 'लिनन', denim: 'डेनिम', rayon: 'रेयॉन', satin: 'साटन',
   georgette: 'जॉर्जेट', khadi: 'खादी', jute: 'जूट', paper: 'कागज़', wood: 'लकड़ी', plastic: 'प्लास्टिक', steel: 'स्टील' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
@@ -20,8 +20,9 @@ export function buildListing({ claims, m, v, peel }) {
   const matHi = mat ? `${claims.material_pure ? 'शुद्ध ' : ''}${MAT_HI[base] || base}${look ? ' जैसा' : ''}${blend ? '-मिश्रित' : ''}` : '';
   const size = claims.size && claims.size !== 'FREE' ? claims.size : v.sizeFit?.size;
   const pattern = peel?.pattern?.score > 0.45 && peel.pattern.label !== 'solid' ? peel.pattern.label : null;
-  const titleEn = [cap(colour), pattern && cap(pattern), matEn, catEn].filter(Boolean).join(' ') + (size && v.isGarment ? ` · Size ${size}` : '');
-  const titleHi = [COLOUR_HI[colour], matHi, catHi].filter(Boolean).join(' ') + (size && v.isGarment ? ` · साइज़ ${size}` : '');
+  const sized = size && (v.isGarment || v.isBottom);   // a size letter is only shown on clothes
+  const titleEn = [cap(colour), pattern && cap(pattern), matEn, catEn].filter(Boolean).join(' ') + (sized ? ` · Size ${size}` : '');
+  const titleHi = [COLOUR_HI[colour], matHi, catHi].filter(Boolean).join(' ') + (sized ? ` · साइज़ ${size}` : '');
   const bullets = [];
   if (m?.ok) {
     if (v.isGarment) bullets.push([`Measured flat: chest ${m.body_width_cm} cm (${v.sizeFit.chest_in_measured}" round), length ${m.garment_length_cm} cm`, `नाप (फ्लैट): छाती ${m.body_width_cm} सेमी, लंबाई ${m.garment_length_cm} सेमी`]);
@@ -31,7 +32,7 @@ export function buildListing({ claims, m, v, peel }) {
   if (mat) bullets.push([`Material: ${matEn}`, `कपड़ा: ${matHi}`]);
   if (claims.stock) bullets.push([`${claims.stock} in stock`, `${claims.stock} पीस उपलब्ध`]);
   bullets.push([`Measured with a ₹10 coin · ±${m?.err_pct ?? '—'}% · Proof of Measure on the page`, `₹10 के सिक्के से नापा गया · ±${m?.err_pct ?? '—'}%`]);
-  return { cat, catEn, catHi, titleEn, titleHi, bullets, price: claims.price || null, size, colour, material: matEn || null,
+  return { cat, catEn, catHi, titleEn, titleHi, bullets, price: claims.price || null, size: sized ? size : null, colour, material: matEn || null, garment: !!v.isGarment,
     sizeChart: v.isGarment ? SIZE_CHART.map((s) => ({ ...s, you: s.size === size })) : null };
 }
 
@@ -39,7 +40,7 @@ export function buildListing({ claims, m, v, peel }) {
 // receipt = measured numbers + simplified outline (mm) + photo SHA-256 + listing fields; code = first 8 bytes of SHA-256(receipt)
 export async function makeReceipt({ m, listing, photoHash, coinLabel }) {
   const outline = simplifyOutline(m);
-  const r = { v: 1, t: Math.floor(Date.now() / 1000), c: coinLabel || '₹10', L: m.length_cm, W: m.width_cm, B: m.body_width_cm, GL: m.garment_length_cm, g: listing.size ? 1 : 0,
+  const r = { v: 1, t: Math.floor(Date.now() / 1000), c: coinLabel || '₹10', L: m.length_cm, W: m.width_cm, B: m.body_width_cm, GL: m.garment_length_cm, g: (listing.garment ?? !!listing.sizeChart) ? 1 : 0,
     e: m.err_pct, col: m.colour_lab.map((x) => Math.round(x)), cat: listing.cat, ti: listing.titleEn, th: listing.titleHi, p: listing.price, s: listing.size || null,
     mat: listing.material, ph: photoHash.slice(0, 16), o: outline,
     // how the photo was corrected, and the anti-cheat checks, are part of what the code signs
@@ -86,6 +87,8 @@ export function compareToReceipt(r, m2, mode) {
   }
   // fit twin: buyer's own best-fitting garment vs listing
   const chest = rows[0]; const d = -chest.diff; // listing minus buyer's garment
+  if (!garment) { const big = Math.abs(d) <= 1.5 ? 'the same size as yours' : d > 0 ? 'bigger than yours' : 'smaller than yours';
+    return { rows, d: +d.toFixed(1), feel: big, verdict: `This one is ${Math.abs(d).toFixed(1)} cm ${d >= 0 ? 'longer' : 'shorter'} than the one you measured: ${big}.` }; }
   const feel = Math.abs(d) <= 1.5 ? 'fits like your own' : d > 0 ? (d <= 4 ? 'a little looser than yours' : 'much looser than yours') : (d >= -4 ? 'a little tighter than yours' : 'much tighter than yours');
   return { rows, d: +d.toFixed(1), feel, verdict: `This one is ${Math.abs(d).toFixed(1)} cm ${d >= 0 ? 'wider' : 'narrower'} across the chest than your garment: ${feel}.` };
 }
