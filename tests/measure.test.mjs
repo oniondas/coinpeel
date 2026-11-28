@@ -35,3 +35,13 @@ const run = (t, g = true) => measure(cv, readImage('samples/cheat/' + t.file), g
 test('sloping surface with an honest coin still measures within 3.5%', () => { const t = cheat.ok_sloped, r = run(t); assert.ok(errOf(r, t) < 3.5, errOf(r, t)); });
 test('coin propped up next to a book is caught (corners not square)', () => { const r = run(cheat.plane_mismatch, false); assert.equal(r.same_plane, 'fail'); assert.ok(r.flags.some((f) => f.id === 'plane_mismatch')); });
 test('coin propped up next to a kurta is caught by the level sensor', () => { const r = run(cheat.not_level); assert.ok(r.flags.some((f) => f.id === 'not_level' && f.sev >= 2)); });
+// Scorecard regressions (tools/scorecard.py): found by the lighting/background sweep, fixed, kept fixed.
+test('two-metal ₹10 coin in side light on wood: the gold ring is recovered, not just the silver core', () => {
+  const t = JSON.parse(fs.readFileSync('samples/score/truth.json', 'utf8'))[0];
+  const r = measure(cv, readImage('samples/score/' + t.file), { gravity: t.sensor }); assert.ok(r.ok, r.reason);
+  assert.ok(Math.abs(r.length_cm / t.length_cm - 1) < 0.04, `${r.length_cm} vs ${t.length_cm}`);
+});
+test('a photo resent through a chat app with a tiny coin is refused, not measured wrong', () => {
+  const t = JSON.parse(fs.readFileSync('samples/score/truth.json', 'utf8'))[1];
+  const r = measure(cv, readImage('samples/score/' + t.file), { gravity: t.sensor }); assert.equal(r.ok, false); assert.equal(r.gate, 'coin_small');
+});

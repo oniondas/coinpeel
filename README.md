@@ -6,7 +6,8 @@ Then the buyer uses the same coin to check fit before buying and the parcel at t
 Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), buildathon 28–29 Nov 2026
 
 - **Live prototype:** https://oniondas.github.io/coinpeel/ (any phone browser, no install)
-- **Demo video (95 s):** see the submission link
+- **Mirror** (if Pages is down; tap "Open the page" once): https://rawcdn.githack.com/oniondas/coinpeel/main/index.html
+- **Demo video:** see the submission link
 - **Cost:** ₹0.00 AI per listing · 0 server calls · the photo never leaves the phone
 
 ---
@@ -77,13 +78,15 @@ product link and QR. Editing any number breaks the code.
 
 | Test | Result |
 |---|---|
-| Synthetic bench, 24 scenes (books, wallets, boxes, scarves, t-shirts, kurtas; 3 surfaces; 0–14° tilt; pinhole camera; soft shadows) | **22/24 measured (2 refused: item cut off), median error 0.58 %, p90 1.44 %, max 2.08 %** |
+| Synthetic bench, 24 scenes (books, wallets, boxes, scarves, t-shirts, kurtas; 3 surfaces; 0–14° tilt; pinhole camera; soft shadows) | **24/24 measured, median error 0.68 %, p90 1.58 %, max 2.10 %** |
 | Tilt bench, 60 true-perspective scenes, phone tilted 0–45° (table below) | **with gyro: median 0.55–1.06 % at every tilt, max 2.55 %** |
+| Robustness scorecard: 11 surfaces and lights × 12 photos (`tools/scorecard.py`) | 121/132 measured, median error < 1 % on plain surfaces; printed bedsheet 3.8 % (weak); refusals in dim/side light are explained (details in ANALYSIS.md) |
+| Cheap-phone profile (6× slower CPU, 4G 4 Mbit/s) | on screen 0.9 s, measure 6.1 s, check 0.7 s; 7.4 MB first visit, ≈ 0 after |
 | Demo scenes (6) | 6/6, median 1.15 %, max 1.63 % |
 | Cheat scenes (sloped table, propped coin ×2, raised coin) | 3/4 caught (`not_level` / `plane_mismatch`); a coin raised flat on a stack is not detectable from one photo |
 | Quality gate (tilted 60°, blurred, no coin, busy background) | 4/4 rejected with the right retake message |
 | Tiny garment model (MobileNetV3-Small, ours, 3.1 MB) on 480 held-out catalogue photos | **91.5 %** vs CLIP + trained head 87.7 % vs zero-shot CLIP 62.2 % (8 shared classes); 35 ms per photo (150–190 ms on a 4× slower CPU) |
-| Automated tests (`npm test`) | 47/47 pass (parser, verifier, size chart, doorstep compare, measurement, tilt, cheat, gate, tiny model) |
+| Automated tests (`npm test`) | 49/49 pass (parser, verifier, size chart, doorstep compare, measurement, tilt, cheat, gate, tiny model, scorecard regressions) |
 | Measure time | ~0.8–1.4 s for a 2000 px photo (one cloud CPU core) |
 | On-device Peel | tiny model ~35 ms after a 3 MB download; CLIP ~0.35 s per crop after a one-time ~90 MB download, only for fabric claims |
 | Category sanity check on 32 small (60×80 px) catalogue photos | bags 4/4, wallets 3/4, t-shirts 3/4, shirts 3/4, dresses 3/4, scarves 3/4, dupattas 1/4 (read as dress), kurtas read as "dress" (same garment family, accepted) |
@@ -107,7 +110,7 @@ with a tape measure is the next step; `tools/bench.mjs` runs on any folder with 
 
 **Known limits:** it is for flat-lay items (3D items such as shoes and bottles are next, with two photos). From a photo, fabric
 purity can't be proven, only contradicted, so "pure silk" asks for a Silk Mark close-up instead of being trusted. The Proof of Measure
-is tamper-evident (a hash). The phone's sensor axes are standard W3C DeviceOrientation; the app only trusts them when they agree with the coin, but a real-phone check is still to do. The garment-classifier training photos (Kaggle/HF fashion-product-images) need a licence check before commercial use. Server-side signing is the production step.
+is tamper-evident (a hash). The phone's sensor axes are standard W3C DeviceOrientation; the app only trusts them when they agree with the coin, but a real-phone check is still to do. The garment-model training photos come from Kaggle's Fashion Product Images (Small), listed under the MIT licence. Server-side signing is the production step.
 
 ## Cost per listing
 
@@ -125,9 +128,11 @@ Full architecture, measured latency, cost model and market numbers with sources:
 
 ```bash
 python3 -m http.server 8080        # then open http://localhost:8080
-npm install && npm test            # 22 tests (Node 20+)
+npm install && npm test            # 49 tests (Node 20+)
 node tools/bench.mjs samples/synth # accuracy bench
 python3 tools/synth.py 24          # regenerate synthetic scenes (opencv-python, numpy)
+python3 tools/scorecard.py /tmp/sc # lighting/background sweep, then: node tools/bench.mjs /tmp/sc/<condition>
+python3 tools/train/train_tiny.py   # retrain the 3 MB garment model on CPU (data: tools/train/fetch.py)
 ```
 There's no build step: plain ES modules. Vendored: OpenCV.js 4.10 (`vendor/opencv.js`) and qrcode-generator.
 CLIP loads from the Hugging Face hub through transformers.js 3.7.5. A service worker caches everything for weak networks.

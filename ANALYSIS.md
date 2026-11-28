@@ -105,6 +105,43 @@ is 0.55–1.06 % at every tilt from 0° to 45° (60 scenes). The extra cost is o
 Cheat checks reuse the same numbers for free: coin plane vs gravity (sloped table) and right-angle corners after correction
 (coin not on the item's plane).
 
+### Robustness scorecard (`tools/scorecard.py`, 11 conditions × 12 photos, true-perspective camera, 0–20° tilt)
+
+| Surface · light | Measured | Median error | Worst | Refused because |
+|---|---|---|---|---|
+| bedsheet · normal | 12/12 | 0.65 % | 2.1 % | |
+| wood · normal | 12/12 | 0.85 % | 2.1 % | |
+| grey floor · normal | 12/12 | 0.77 % | 4.2 % | |
+| dark cloth · normal | 12/12 | 0.69 % | 2.3 % | |
+| floor tiles · normal | 10/12 | 0.53 % | 2.4 % | coin not found ×2 |
+| printed bedsheet | 6/12 | 3.8 % | **8.3 %** | coin not found ×6 |
+| bedsheet · dim light, noisy | 9/12 | < 1 % | 3.0 % | coin not found ×3 |
+| bedsheet · warm bulb | 11/12 | 0.77 % | 2.4 % | coin not found ×1 |
+| bedsheet · hard shadow across | 11/12 | 0.83 % | 1.8 % | coin not found ×1 |
+| wood · strong side light | 8/12 | 0.63 % | 2.6 % | coin not found ×4 |
+| floor · resent via chat app (60 %, JPEG q45) | 8/12 | 1.1 % | 3.4 % | coin too small ×4 |
+
+Fixed because of this sweep: (1) in side light on wood the ₹10 coin's gold ring melted into the floor and only the silver core was
+found, so items read **53 % too big**; the app now looks for a uniform concentric ring and recovers the full coin. (2) Chat-app
+photos with a coin under 30 px read up to 17 % off with a confident ±4 % bar; they are now refused with "move closer, or use the
+original photo". Both cases are regression tests. **Still weak:** a printed bedsheet reads 4–8 % big (the pattern sticks to the
+outline) and outside its error bar; refusals in dim or side light are honest but annoying. A plain surface is still the advice.
+
+### Cheap-phone profile (Chromium, CPU slowed 6× and 4×, 4G at 4 Mbit/s down, 150 ms RTT, gzip)
+
+| Step | 4× slower CPU | 6× slower CPU |
+|---|---|---|
+| App on screen (cold) | 0.86 s | 0.90 s |
+| Measure a photo (after 20 s spent laying out the item) | 4.4 s | 6.1 s |
+| Check (tiny garment model, no fabric claim) | 0.59 s | 0.70 s |
+| Measure if the photo is taken in the first second (OpenCV still downloading) | 14.5 s | 22 s |
+| Network, first visit | ≈ 7.4 MB (OpenCV 3.4, garment model 2.8, photos, fonts) | |
+| Network, next visits | ≈ 0 (browser cache / offline service worker) | |
+
+The garment model now downloads alongside OpenCV at page open, which cut the first Check from 6.4 s to 0.7 s. Sample thumbnails
+are 240 px (32 KB total instead of 650 KB). **Still weak:** measuring takes 4–6 s on a slow phone; a half-resolution first pass is
+the next speed-up. A real low-end phone run is still to do.
+
 ## 3 · Cost
 
 Assumptions: ₹88 per US$ (rounded); provider list prices as of Nov 2026 (Gemini 2.5 Flash-Lite $0.10 / $0.40 per million input / output tokens;

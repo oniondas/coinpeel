@@ -2,11 +2,15 @@
 // A ₹10 coin (27 mm) is the ruler. No AI, no server: runs in the seller's browser.
 // Pure function of (cv, RGBA pixels) so the same code runs in the app and in Node tests.
 
+// Diameters per RBI coin series (2011 and 2019 series differ for ₹1, ₹2, ₹5). ₹10 is 27 mm in both: the safe default.
 export const COINS = {
   inr10: { label: '₹10 coin', mm: 27.0 },
-  inr5: { label: '₹5 coin', mm: 23.0 },
-  inr2: { label: '₹2 coin', mm: 27.0 },
-  inr1: { label: '₹1 coin', mm: 21.93 },
+  inr5_2019: { label: '₹5 coin (2019)', mm: 25.0 },
+  inr5: { label: '₹5 coin (2011)', mm: 23.0 },
+  inr2_2019: { label: '₹2 coin (2019)', mm: 23.0 },
+  inr2: { label: '₹2 coin (2011)', mm: 25.0 },
+  inr1_2019: { label: '₹1 coin (2019)', mm: 20.0 },
+  inr1: { label: '₹1 coin (2011)', mm: 21.93 },
 };
 
 const MAX_SIDE = 2000;
@@ -127,8 +131,12 @@ export function measure(cv, img, opts = {}) {
 
     // ---- Sub-pixel coin rim: 180 rays from the rough centre, strongest outward drop in the
     // background-distance map = true metal edge (ignores the soft cast shadow), ellipse refit ----
-    const refined = refineCoin(cv, dist, W, H, coin.ell);
+    let refined = refineCoin(cv, dist, W, H, coin.ell);
     if (refined) coin.ell = refined.ell;
+    // Two-metal ₹10/₹20 coins: on a gold-ish surface (wood, warm light) the outer ring can melt into the floor and only the
+    // silver core is found, so everything would read ~1.4x too big. Look for a uniform ring just outside the found rim.
+    const ring = outerRing(cv, L, A, B, W, H, coin.ell);
+    if (ring) { coin.ell = ring.ell; refined = ring; }
     const rim = refined ? refined.pts : ellipsePoints(coin.ell, 90);
     const major = Math.max(coin.ell.size.width, coin.ell.size.height);
     const minorPx = Math.min(coin.ell.size.width, coin.ell.size.height);
@@ -169,6 +177,9 @@ export function measure(cv, img, opts = {}) {
     const coinNoiseDeg = 120 / Math.max(10, S0.coinPx); // measured on the tilt bench: ~2-4° for a 30-60 px coin
     let useSensor = false;
     if (gN && levelGap <= Math.max(3, 2.5 * coinNoiseDeg)) { const Sg = rectify(gN, f0, W / 2, H / 2, rim, prodPts, coinMm, cv); if (Sg) { S0 = Sg; useSensor = true; how = 'phone level sensor (coin agrees)'; } }
+    // Scorecard finding: a coin under ~30 px across (a photo forwarded through a chat app, or shot from too far) can read
+    // 10-17% off with a clean-looking fit. Refuse it instead of returning a confident wrong number.
+    if (S0.coinPx < 30 && Math.max(W, H) < 1600) return fail('coin_small', 'The coin is too small in this photo. Move closer, or use the original camera photo (not one forwarded through a chat app).', { blur });
     const tiltDeg = S0.tilt;
     if (tiltDeg > 50) return fail('tilt', `Phone tilted about ${tiltDeg.toFixed(0)}°. Hold the phone flatter above the item and retake.`, { blur, tiltDeg });
     const P = S0.P, pxPerMm = S0.pxPerMm, stretch = major / Math.max(1, minorPx);
@@ -229,7 +240,10 @@ export function measure(cv, img, opts = {}) {
     }
     const rimErr = 100 * 0.5 / (S0.coinPx || major); // coin diameter from ~180 sub-pixel rim points
     const shapeErr = garmentLike ? 1.0 : 0; // body width is read off the outline between sleeves and hem
-    const errPct = Math.max(1.2, rimErr + focalErr + ambErr + dirErr + shapeErr);
+    // After the correction the coin must be a circle. If it isn't (blocky chat-app JPEG, a coin of a few px), the rim fit
+    // is off by about that much: count it instead of trusting a clean-looking number. Small fits wobble ~1/coinPx anyway.
+    const roundErr = Math.max(0, 100 * (1 - (S0.round ?? 1)) - 100 * 1.5 / Math.max(10, S0.coinPx));
+    const errPct = Math.max(1.2, rimErr + focalErr + ambErr + dirErr + shapeErr + roundErr);
     // ---- Same-plane check (anti-cheat): a straight-edged item must come out square after the correction.
     // A coin propped up, or not on the item's surface, bends the correction and the corners stop being 90°. ----
     const plane = planeCheck(cv, P, garmentLike);
@@ -245,7 +259,7 @@ export function measure(cv, img, opts = {}) {
       body_width_cm: +bodyWidthCm.toFixed(1), garment_length_cm: +garmentLenCm.toFixed(1), garment_like: garmentLike, area_cm2: +(Math.abs(polyArea(P)) / 100).toFixed(0),
       tilt_deg: +tiltDeg.toFixed(1), stretch: +stretch.toFixed(3), px_per_mm: +pxPerMm.toFixed(3), correction: how,
       level_gap_deg: levelGap == null ? null : +levelGap.toFixed(1), same_plane: plane.status, flags,
-      err_parts: { rim: +rimErr.toFixed(2), focal: +focalErr.toFixed(2), angle: +dirErr.toFixed(2), ambiguity: +ambErr.toFixed(2) },
+      err_parts: { round: +roundErr.toFixed(1), rim: +rimErr.toFixed(2), focal: +focalErr.toFixed(2), angle: +dirErr.toFixed(2), ambiguity: +ambErr.toFixed(2) },
       outline_mm: P.filter((_, i) => i % Math.max(1, Math.floor(P.length / 48)) === 0).map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]),
       err_pct: +errPct.toFixed(1), blur: +blur.toFixed(0), colour_lab: colourLab.map((x) => +x.toFixed(1)), colour_rgb: colourRgb,
       sheen: +sheen.toFixed(3), profile_cm: profile.map((x) => +x.toFixed(1)), ms: Math.round(ms),
@@ -279,6 +293,32 @@ function refineCoin(cv, dist, W, H, ell) {
   const kept = []; res.forEach((r, j) => { if (Math.abs(r - med) < 2.5 * mad + 0.02 * med) kept.push(pts[2 * j], pts[2 * j + 1]); });
   if (kept.length >= 60) e = fit(kept);
   return { ell: e, pts: kept.length >= 60 ? kept : pts };
+}
+
+function outerRing(cv, L, A, B, W, H, ell) {
+  const cx = ell.center.x, cy = ell.center.y, a = ell.size.width / 2, b = ell.size.height / 2, t = ell.angle * Math.PI / 180;
+  const lab = (x, y) => { const xi = Math.round(x), yi = Math.round(y); if (xi < 0 || yi < 0 || xi >= W || yi >= H) return null; const i = yi * W + xi; return [L[i], A[i], B[i]]; };
+  const pt = (u, s) => [cx + s * (a * Math.cos(u) * Math.cos(t) - b * Math.sin(u) * Math.sin(t)), cy + s * (a * Math.cos(u) * Math.sin(t) + b * Math.sin(u) * Math.cos(t))];
+  const de = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const mean = (arr) => [0, 1, 2].map((k) => arr.reduce((s, v) => s + v[k], 0) / arr.length);
+  const RAYS = 120, ringS = [], bgS = [];
+  for (let k = 0; k < RAYS; k++) { const u = 2 * Math.PI * k / RAYS; const r = lab(...pt(u, 1.22)), g = lab(...pt(u, 1.95)); if (r && g) { ringS.push(r); bgS.push(g); } }
+  if (ringS.length < RAYS * 0.9) return null;
+  const ringC = mean(ringS), bgC = mean(bgS);
+  if (de(ringC, bgC) < 6) return null;                                       // nothing different around the coin: plain coin
+  if (ringS.filter((v) => de(v, ringC) < 9).length < RAYS * 0.8) return null; // not a uniform ring (product or clutter nearby)
+  const pts = [], radii = [];
+  for (let k = 0; k < RAYS; k++) {
+    const u = 2 * Math.PI * k / RAYS; let edge = -1; const g = lab(...pt(u, 1.95)); if (!g) continue;  // this ray's own floor colour
+    for (let s = 1.15; s <= 1.8; s += 0.01) { const v = lab(...pt(u, s)); if (!v) break; if (de(v, g) < de(v, ringC)) { edge = s - 0.005; break; } }
+    if (edge > 0) { pts.push(...pt(u, edge)); radii.push(edge); }
+  }
+  if (radii.length < RAYS * 0.85) return null;
+  const sr = [...radii].sort((x, y) => x - y), med = sr[sr.length >> 1];
+  if (med < 1.25 || med > 1.7) return null;                                   // ₹10 core:ring diameters sit around 1:1.4
+  if (sr[Math.floor(sr.length * 0.85)] - sr[Math.floor(sr.length * 0.15)] > 0.05 + 1.5 / Math.min(a, b)) return null; // must be a clean concentric ring
+  const m = cv.matFromArray(pts.length / 2, 1, cv.CV_32FC2, pts); const e = cv.fitEllipse(m); m.delete();
+  return { ell: e, pts };
 }
 
 // Map the corrected (mm) rectangle corners back to image pixels for drawing
@@ -350,7 +390,8 @@ function rectify(n, f, cx, cy, rim, prodPts, coinMm, cv) {
   if (!(pxPerMm > 0) || !isFinite(pxPerMm)) return null;
   const P = []; for (let i = 0; i < prodPts.length; i += 2) { const [x, y] = applyH(Hm, prodPts[i], prodPts[i + 1]); P.push([x / pxPerMm, y / pxPerMm]); }
   const tilt = Math.acos(Math.min(1, Math.abs(n[2]))) * 180 / Math.PI;
-  return { n, P, pxPerMm, coinPx, tilt, Hinv: [[Hinv[0][0] , Hinv[0][1], Hinv[0][2]], Hinv[1], Hinv[2]] };
+  const round = Math.min(e.size.width, e.size.height) / Math.max(e.size.width, e.size.height); // a true flat coin comes out round
+  return { n, P, pxPerMm, coinPx, round, tilt, Hinv: [[Hinv[0][0] , Hinv[0][1], Hinv[0][2]], Hinv[1], Hinv[2]] };
 }
 
 // Straight-edged item (book, box, wallet): after a correct correction its corners are ~90°.

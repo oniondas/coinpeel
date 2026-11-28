@@ -1,0 +1,36 @@
+[
+ {
+  "file": "window_wood_kurta.jpg",
+  "kind": "kurta",
+  "tilt_deg": 1.7037053610150532,
+  "f_rel": 0.75,
+  "sensor": [
+   0.0238,
+   0.0179,
+   0.9996
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 114.0,
+  "width_cm": 105.0,
+  "body_width_cm": 54.3
+ },
+ {
+  "file": "chatapp_tshirt.jpg",
+  "kind": "tshirt",
+  "tilt_deg": 6.555456232441863,
+  "f_rel": 0.75,
+  "sensor": [
+   -0.085,
+   -0.0762,
+   0.9935
+  ],
+  "surface_tilt": 0.0,
+  "coin_prop": 0.0,
+  "coin_raise": 1.0,
+  "length_cm": 93.1,
+  "width_cm": 74.4,
+  "body_width_cm": 52.9
+ }
+]

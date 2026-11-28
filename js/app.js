@@ -3,7 +3,7 @@ import { measure, COINS } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI } from './verify.js';
 import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
-import { loadTiny, classifyTiny, tinyState } from './tiny.js';
+import { loadTiny, classifyTiny, tinyState, prefetchTiny } from './tiny.js';
 import { buildListing, makeReceipt, encodeReceipt, decodeReceipt, codeOf, sha256, toCSV, compareToReceipt } from './listing.js';
 import { LANGS, t, getLang, setLang, say, cue, icon, verdictHTML, setVoice, voiceEnabled } from './ui.js';
 
@@ -147,9 +147,10 @@ function markDone() {
 function initSell() {
   const coinSel = $('#coinSel');
   for (const [k, c] of Object.entries(COINS)) coinSel.append(new Option(`${c.label} · ${c.mm} mm`, k));
+  const coinSel2 = $('#coinSel2'); if (coinSel2) for (const [k, c] of Object.entries(COINS)) coinSel2.append(new Option(`${c.label} · ${c.mm} mm`, k));
   $('#photoIn').addEventListener('change', (e) => { if (e.target.files[0]) { S.sampleSay = null; runMeasure(e.target.files[0]); } });
   coinSel.addEventListener('change', () => S.photo && runMeasure(null));
-  $('#samples').innerHTML = SAMPLES.map((s, i) => `<button type="button" data-i="${i}"><img src="${s.file}" alt="" loading="lazy"><span class="play"></span>${s.label}</button>`).join('');
+  $('#samples').innerHTML = SAMPLES.map((s, i) => `<button type="button" data-i="${i}"><img src="${s.file.replace('samples/demo/', 'samples/demo/thumbs/')}" alt="" loading="lazy"><span class="play"></span>${s.label}</button>`).join('');
   $$('#samples button').forEach((b) => (b.onclick = () => { const s = SAMPLES[+b.dataset.i]; S.sampleSay = typeof s.say === 'string' ? s.say : (s.say[getLang()] || s.say.en); runMeasure(s.file); }));
   $('#next1').onclick = () => { openStep(2); prefetchAI(); };
   $$('#view-sell .head').forEach((h) => (h.onclick = (e) => { const n = +h.closest('.step').dataset.s; if (e.target.closest('.say')) { say(t(`s${n}say`), true); return; } if (n <= maxStep()) openStep(n, false); }));
@@ -274,7 +275,7 @@ function renderListing() {
     ...(L.material ? [['fabric', esc(L.material)]] : []),
   ];
   const sizes = L.sizeChart ? `<div class="sizes">${L.sizeChart.map((s) => `<span class="${s.you ? 'you' : ''}">${s.size}<small>${s.flat_cm}</small></span>`).join('')}</div>` : '';
-  $('#listingOut').innerHTML = `<div class="pcard"><div class="pimg"><img src="${crop}" alt="">${S.receipt ? `<div class="stamp"><div>MEASURED<b>${S.receipt.code}</b>₹10 COIN</div></div>` : ''}</div>
+  $('#listingOut').innerHTML = `<div class="pcard"><div class="pimg"><img src="${crop}" alt="">${S.receipt ? `<div class="stamp"><div>MEASURED<b>${S.receipt.code}</b>${esc(COINS[$('#coinSel').value].label.replace(/ \(.*\)/, '').toUpperCase())}</div></div>` : ''}</div>
     <div class="pbody"><h3>${esc(L.titleEn)}</h3>${getLang() === 'hi' ? `<div class="hi">${esc(L.titleHi)}</div>` : ''}<div class="price">${L.price ? '₹' + L.price : ''}</div>
     <div class="facts">${facts.map(([ic, txt, sw]) => `<div class="fact">${sw ? `<span class="swatch" style="background:${sw}"></span>` : icon(ic)}<span>${txt}</span></div>`).join('')}</div>${sizes}
     ${S.receipt ? `<div class="proof"><div class="qr" id="qr"></div><div><div class="muted small">PROOF OF MEASURE</div><div class="code">${S.receipt.code}</div><div class="small"><a href="${productLink()}" target="_blank" rel="noopener">Buyer page ↗</a></div></div></div>` : ''}
@@ -409,7 +410,7 @@ async function showBuyer(mode, enc) {
   $('#bIcon').innerHTML = icon(mode === 'door' ? 'door' : 'shirt'); $('#bH').textContent = t(mode === 'door' ? 'door' : 'fit');
   $('#bSay').innerHTML = icon('sound'); $('#bSay').onclick = () => say(t(mode === 'door' ? 'doorsay' : 'fitsay'), true);
   const list = BUYER_SAMPLES[mode === 'door' ? 'door' : 'fit'];
-  $('#bSamples').innerHTML = list.map((s, i) => `<button type="button" data-i="${i}"><img src="${s.file}" alt="" loading="lazy"><span class="play"></span>${s.label}</button>`).join('');
+  $('#bSamples').innerHTML = list.map((s, i) => `<button type="button" data-i="${i}"><img src="${s.file.replace('samples/demo/', 'samples/demo/thumbs/')}" alt="" loading="lazy"><span class="play"></span>${s.label}</button>`).join('');
   $$('#bSamples button').forEach((b) => (b.onclick = () => runBuyer(list[+b.dataset.i].file)));
   $('#stage2').hidden = true; $('#bResult').innerHTML = '';
   say(t(mode === 'door' ? 'doorsay' : 'fitsay'));
@@ -444,7 +445,7 @@ async function runBuyer(src, gravity = null) {
   $('#stage2').hidden = false; $('#gate2').innerHTML = ''; $('#bChips').innerHTML = `<div class="mchip"><div><b>…</b><small>measuring</small></div></div>`; $('#bResult').innerHTML = '';
   const ph = await loadPhoto(src); const { cv } = await getCv();
   const g = gravity || await sampleSensor(src);
-  const m = measure(cv, ph.imageData, { coinMm: 27, ...(g ? { gravity: g } : {}) }); drawOverlay($('#ov2'), ph.canvas, m);
+  const m = measure(cv, ph.imageData, { coinMm: COINS[$('#coinSel2')?.value || 'inr10'].mm, ...(g ? { gravity: g } : {}) }); drawOverlay($('#ov2'), ph.canvas, m);
   if (!m.ok) { $('#bChips').innerHTML = ''; $('#gate2').innerHTML = verdictHTML('bad', t('retake'), esc(m.reason)); cue('bad'); say(t('retake')); return; }
   $('#bChips').innerHTML = chipsFor(m);
   const r = B.receipt; const door = B.mode === 'door'; const cmp = compareToReceipt(r, m, door ? 'doorstep' : 'fit');
@@ -474,6 +475,8 @@ window.addEventListener('hashchange', route);
 $('#voiceBtn').onclick = () => { setVoice(!voiceEnabled()); paint(); };
 document.documentElement.lang = getLang();
 paint(); initSell(); route();
-getCv(); // warm up OpenCV while the seller frames the shot
+// Warm up OpenCV while the seller frames the shot, then the 3 MB garment model (skipped when the phone asks to save data).
+getCv().catch(() => {});
+if (!(navigator.connection && navigator.connection.saveData)) prefetchTiny().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 window.CoinPeel = { S, B };
