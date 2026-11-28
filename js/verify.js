@@ -37,7 +37,7 @@ const MATTE_MATS = new Set(['cotton', 'khadi', 'linen', 'wool', 'jute', 'denim']
 
 export function verify({ claims, m, peel }) {
   const flags = []; const add = (f) => flags.push(f);
-  const cat = claims.category || peel?.category?.label || null;
+  const cat = claims.category || (peel?.category?.label !== 'other' ? peel?.category?.label : null) || null;
   const isGarment = GARMENTS.has(cat) || (m?.garment_like && !cat);
 
   // 1. Size label vs measured body width (the #1 return reason)
@@ -92,7 +92,7 @@ export function verify({ claims, m, peel }) {
   }
   // 5. Category said vs what the AI sees
   if (claims.category && peel?.category?.label && peel.category.score > 0.5 && peel.category.label !== claims.category && !sameFamily(claims.category, peel.category.label))
-    add({ id: 'category', sev: 2, claim: claims.category, found: `looks like a ${peel.category.label} (${Math.round(peel.category.score * 100)}%)`, why: 'Category and photo disagree.', fix: { category: peel.category.label } });
+    add({ id: 'category', sev: 2, claim: claims.category, found: peel.category.label === 'other' ? `doesn't look like clothing (${Math.round(peel.category.score * 100)}%)` : `looks like a ${peel.category.label} (${Math.round(peel.category.score * 100)}%)`, why: 'Category and photo disagree.', fix: peel.category.label === 'other' ? null : { category: peel.category.label } });
   // 6. Mandatory fields
   if (!claims.price) add({ id: 'price', sev: 1, claim: 'No price', found: '—', why: 'Marketplaces reject listings without a price.', fix: null });
   if (!cat) add({ id: 'category_missing', sev: 1, claim: 'No category', found: '—', why: 'Say what it is: kurta, scarf, bag…', fix: null });
@@ -109,7 +109,9 @@ export function verify({ claims, m, peel }) {
   const level = score >= 45 ? 'HIGH' : score >= 25 ? 'MEDIUM' : 'LOW';
   return { flags, score, level, sizeFit, colour, isGarment, category: cat, block: flags.some((f) => f.sev >= 3) };
 }
-function sameFamily(a, b) { const tops = ['kurta', 'tshirt', 'shirt', 'dress', 'top']; const cloths = ['scarf', 'saree', 'towel', 'bedsheet']; return (tops.includes(a) && tops.includes(b)) || (cloths.includes(a) && cloths.includes(b)); }
+const WEAR = ['kurta', 'tshirt', 'shirt', 'dress', 'top', 'saree', 'scarf', 'bag', 'wallet', 'trousers'];
+// 'other' is the tiny model's "not one of our garment classes": it only disagrees with a garment claim.
+function sameFamily(a, b) { if (a === 'other' || b === 'other') return !WEAR.includes(a === 'other' ? b : a); const tops = ['kurta', 'tshirt', 'shirt', 'dress', 'top']; const cloths = ['scarf', 'saree', 'towel', 'bedsheet']; return (tops.includes(a) && tops.includes(b)) || (cloths.includes(a) && cloths.includes(b)); }
 
 export function applyFixes(claims, flags, ids) {
   const out = { ...claims };

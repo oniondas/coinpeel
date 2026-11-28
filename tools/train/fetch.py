@@ -1,9 +1,10 @@
 import json, os, ssl, urllib.request, urllib.parse, time, random
 ctx = ssl.create_default_context(cafile='/root/.ccr/ca-bundle.crt')
-CLASSES = {'kurta': ['Kurtas', 'Kurtis'], 'saree': ['Sarees'], 'scarf': ['Dupatta', 'Stoles', 'Scarves'],
+CLASSES_ALL = {'kurta': ['Kurtas', 'Kurtis'], 'saree': ['Sarees'], 'scarf': ['Dupatta', 'Stoles', 'Scarves'],
            'tshirt': ['Tshirts'], 'shirt': ['Shirts'], 'dress': ['Dresses'], 'top': ['Tops'],
            'bag': ['Handbags', 'Clutches'], 'wallet': ['Wallets'], 'trousers': ['Trousers', 'Jeans']}
-CAP = 320
+CLASSES = {'other': ['Watches', 'Casual Shoes', 'Perfume and Body Mist', 'Belts', 'Sunglasses', 'Socks', 'Caps', 'Sports Shoes']} if os.environ.get('OTHER') else CLASSES_ALL
+CAP = int(os.environ.get('CAP', 320))
 base = 'https://datasets-server.huggingface.co/filter?dataset=ashraq/fashion-product-images-small&config=default&split=train'
 def get(url):
     for i in range(5):
@@ -34,5 +35,5 @@ for cls, types in CLASSES.items():
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(16) as ex: meta += [m for m in ex.map(dl, got) if m]
     print(cls, len(got), flush=True)
-json.dump(meta, open('/tmp/cp/train/meta.json', 'w'))
+json.dump(meta, open('/tmp/cp/train/meta_other.json' if os.environ.get('OTHER') else '/tmp/cp/train/meta.json', 'w'))
 print('total', len(meta))

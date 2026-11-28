@@ -3,6 +3,7 @@ import { measure, COINS } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI } from './verify.js';
 import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
+import { loadTiny, classifyTiny, tinyState } from './tiny.js';
 import { buildListing, makeReceipt, encodeReceipt, decodeReceipt, codeOf, sha256, toCSV, compareToReceipt } from './listing.js';
 import { LANGS, t, getLang, setLang, say, cue, icon, verdictHTML, setVoice, voiceEnabled } from './ui.js';
 
@@ -71,6 +72,16 @@ function cropCanvas(src, m, mode, size = 448) {
   const k = size / Math.max(w, h); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
   c.getContext('2d').drawImage(src, x0, y0, w, h, 0, 0, c.width, c.height); return c;
 }
+// The item alone on white (the look the tiny model was trained on): everything outside the measured outline is blanked.
+function cropMasked(src, m, size = 320) {
+  const { x0, y0, x1, y1 } = bbox(m); const pad = Math.max(x1 - x0, y1 - y0) * 0.04;
+  const X0 = x0 - pad, Y0 = y0 - pad, w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad, k = size / Math.max(w, h);
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  const p = m.overlay.product; g.save(); g.beginPath();
+  for (let i = 0; i < p.length; i += 2) { const x = (p[i] - X0) * k, y = (p[i + 1] - Y0) * k; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.closePath(); g.clip(); g.drawImage(src, X0, Y0, w, h, 0, 0, c.width, c.height); g.restore(); return c;
+}
 function jpegDataUrl(src, max = 768) { const k = Math.min(1, max / Math.max(src.width, src.height)); const c = document.createElement('canvas'); c.width = Math.round(src.width * k); c.height = Math.round(src.height * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85); }
 
 function drawOverlay(canvas, photo, m) {
@@ -121,8 +132,10 @@ function openStep(n, speak = true) {
 }
 // Warm the on-device AI while the seller talks, unless the phone asked to save data or is on 2G/3G.
 function prefetchAI() {
+  getCv().then(({ cv }) => loadTiny(cv)).catch(() => {}); // a few MB: always worth it
   const c = navigator.connection; if (c && (c.saveData || /2g|3g/.test(c.effectiveType || ''))) return;
-  if (peelState.status === 'idle') { const t0 = now(); loadPeel().then(() => { S.t.aiLoad = Math.round(now() - t0); }).catch(() => {}); }
+  // CLIP (~90 MB) is only warmed when the sentence makes a fabric claim it must check.
+  if (peelState.status === 'idle' && parseClaims($('#said').value || '').material) { const t0 = now(); loadPeel().then(() => { S.t.aiLoad = Math.round(now() - t0); }).catch(() => {}); }
 }
 function maxStep() { return !S.m?.ok ? 1 : !S.v ? 2 : !S.v.block ? 4 : 3; }
 function markDone() {
@@ -140,7 +153,7 @@ function initSell() {
   $$('#samples button').forEach((b) => (b.onclick = () => { const s = SAMPLES[+b.dataset.i]; S.sampleSay = typeof s.say === 'string' ? s.say : (s.say[getLang()] || s.say.en); runMeasure(s.file); }));
   $('#next1').onclick = () => { openStep(2); prefetchAI(); };
   $$('#view-sell .head').forEach((h) => (h.onclick = (e) => { const n = +h.closest('.step').dataset.s; if (e.target.closest('.say')) { say(t(`s${n}say`), true); return; } if (n <= maxStep()) openStep(n, false); }));
-  $('#said').addEventListener('input', () => { $('#peelBtn').disabled = !S.m?.ok; });
+  $('#said').addEventListener('input', () => { $('#peelBtn').disabled = !S.m?.ok; prefetchAI(); });
   $('#peelBtn').onclick = runPeel;
   $('#fixAll').onclick = () => { S.claims = applyFixes(S.claims, S.v.flags); reverify(true); };
   $('#next3').onclick = () => openStep(4);
@@ -151,7 +164,7 @@ function initSell() {
 function renderSayings() {
   const list = S.sampleSay ? [S.sampleSay, ...SAYINGS[getLang()].filter((x) => x !== S.sampleSay)] : SAYINGS[getLang()];
   $('#sayings').innerHTML = list.slice(0, 3).map((s, i) => `<button type="button" data-i="${i}">${icon('play')}<span>${esc(s)}</span></button>`).join('');
-  $$('#sayings button').forEach((b) => (b.onclick = () => { $('#said').value = list[+b.dataset.i]; $('#peelBtn').disabled = !S.m?.ok; }));
+  $$('#sayings button').forEach((b) => (b.onclick = () => { $('#said').value = list[+b.dataset.i]; $('#peelBtn').disabled = !S.m?.ok; prefetchAI(); }));
 }
 
 async function runMeasure(src, gravity = null) {
@@ -171,13 +184,22 @@ async function runMeasure(src, gravity = null) {
   say(`${t('measured')}: ${S.m.length_cm} ${getLang() === 'en' ? 'by' : 'x'} ${S.m.width_cm} cm`);
 }
 
+const WEAR = new Set(['kurta', 'tshirt', 'shirt', 'dress', 'top', 'saree', 'scarf', 'bag', 'wallet', 'trousers']);
 async function runPeel() {
   if (!S.m?.ok) return;
   if (!$('#said').value.trim() && S.sampleSay) $('#said').value = S.sampleSay;
   S.claims = parseClaims($('#said').value);
   openStep(3, false); $('#peelBtn').disabled = true; $('#peelProg').hidden = false; $('#peelOut').hidden = true;
-  let aiOk = true;
-  try {
+  let aiOk = true, tiny = null;
+  // 1 · Tiny garment model (a few MB, ~30 ms, runs in the OpenCV we already loaded).
+  try { const { cv } = await getCv(); await loadTiny(cv); tiny = classifyTiny(cv, cropMasked(S.photo, S.m)); } catch (_) { tiny = null; }
+  // 2 · CLIP (~90 MB once) only when a check needs it: a fabric claim, or the tiny model is unsure.
+  // The tiny model knows clothing and bags only, so for a book or a box it has no say on the category.
+  if (tiny && S.claims.category && !WEAR.has(S.claims.category)) tiny = { ...tiny, label: S.claims.category, score: 0, top: [], by: null };
+  const needClip = !tiny || (tiny.score < 0.6 && WEAR.has(S.claims.category || 'kurta')) || !!S.claims.material;
+  if (!needClip) {
+    S.peel = { category: tiny, pattern: { label: null, score: 0, top: [] }, material: { label: null, score: 0, top: [] }, ms: tiny.ms, engine: 'tiny' };
+  } else try {
     if (peelState.status !== 'ready') {
       $('#peelStatus').textContent = 'AI loading once · ~90 MB · then offline';
       const t0 = now();
@@ -187,14 +209,19 @@ async function runPeel() {
     $('#peelStatus').textContent = '…'; $('#peelProg i').style.width = '100%';
     const whole = await peel(cropCanvas(S.photo, S.m, 'whole'));
     const patch = await peel(cropCanvas(S.photo, S.m, 'patch'));
-    S.peel = { category: whole.category, pattern: whole.pattern, material: patch.material, ms: whole.ms + patch.ms, engine: whole.engine };
+    const cat = tiny && tiny.score >= 0.6 ? tiny : whole.category;
+    S.peel = { category: cat, pattern: whole.pattern, material: patch.material, ms: whole.ms + patch.ms + (tiny?.ms || 0), engine: cat === tiny ? 'tiny+clip' : 'clip' };
   } catch (e) {
-    aiOk = false; peelState.status = 'idle';
-    S.peel = { category: { label: S.claims.category || 'item', score: 0, top: [] }, pattern: { label: 'solid', score: 0, top: [] }, material: { label: null, score: 0, top: [] }, ms: 0, engine: 'unavailable' };
+    console.warn('CLIP step failed:', e?.message || e); peelState.status = 'idle';
+    if (tiny) S.peel = { category: tiny, pattern: { label: null, score: 0, top: [] }, material: { label: null, score: 0, top: [] }, ms: tiny.ms, engine: 'tiny' };
+    else { aiOk = false; S.peel = { category: { label: S.claims.category || 'item', score: 0, top: [] }, pattern: { label: 'solid', score: 0, top: [] }, material: { label: null, score: 0, top: [] }, ms: 0, engine: 'unavailable' }; }
   }
   $('#peelProg').hidden = true; $('#peelBtn').disabled = false; $('#peelOut').hidden = false;
   S.t.peel = S.peel.ms;
-  $('#aiLine').textContent = aiOk ? `On-device AI (CLIP ViT-B/32) saw: ${S.peel.category.label} ${pc(S.peel.category.score)}${S.peel.category.by ? ' (our garment model)' : ''} · ${S.peel.material.label}-look ${pc(S.peel.material.score)} · ${S.peel.pattern.label} · ${S.peel.ms} ms` : 'The AI model could not load here, so only the code checks ran.';
+  const catTxt = S.peel.category.label === 'other' ? 'not clothing' : S.peel.category.label;
+  const parts = S.peel.category.score ? [`${catTxt} ${pc(S.peel.category.score)}`] : [`${catTxt} (not a garment: category taken as said)`]; if (S.peel.material.label) parts.push(`${S.peel.material.label}-look ${pc(S.peel.material.score)}`); if (S.peel.pattern.label) parts.push(S.peel.pattern.label);
+  const eng = S.peel.engine === 'tiny' ? 'our tiny garment model' : S.peel.engine === 'tiny+clip' ? 'our tiny garment model + CLIP for fabric' : 'CLIP ViT-B/32';
+  $('#aiLine').textContent = aiOk ? `On-device AI (${eng}) saw: ${parts.join(' · ')} · ${S.peel.ms} ms` : 'The AI model could not load here, so only the code checks ran.';
   reverify(true);
 }
 const pc = (x) => `${Math.round(x * 100)}%`;

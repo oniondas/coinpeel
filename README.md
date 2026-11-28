@@ -51,7 +51,9 @@ A deterministic parser pulls out category, material (+ "pure"/"blend"), size, co
 (including "दो मीटर", "paanch sau"), price and stock.
 
 ### 3 · The Peel (AI looks, code checks: `js/peel.js`, `js/verify.js`)
-- **On-device AI:** open-source CLIP ViT-B/32 running in the browser (transformers.js, WebAssembly).
+- **Tiny garment model (ours):** MobileNetV3-Small fine-tuned on 6,900 Indian catalogue photos, 3.1 MB, ~35 ms per photo, run by the
+  OpenCV.js already loaded for measuring. 91.5 % on held-out photos vs 87.7 % for CLIP + head and 62 % for zero-shot CLIP.
+- **On-device AI for fabric:** open-source CLIP ViT-B/32 running in the browser (transformers.js, WebAssembly), fetched only when the seller claims a fabric.
   The label embeddings are precomputed (`js/labels.json`), so the phone only needs the image encoder.
   It reads category and pattern from the item crop and the fabric look from a centre close-up (~0.2 s per crop on a cloud CPU).
 - **Code verifier:** size label vs measured chest width (size chart), spoken dimensions vs measured,
@@ -80,10 +82,10 @@ product link and QR. Editing any number breaks the code.
 | Demo scenes (6) | 6/6, median 1.15 %, max 1.63 % |
 | Cheat scenes (sloped table, propped coin ×2, raised coin) | 3/4 caught (`not_level` / `plane_mismatch`); a coin raised flat on a stack is not detectable from one photo |
 | Quality gate (tilted 60°, blurred, no coin, busy background) | 4/4 rejected with the right retake message |
-| Trained garment classifier (logistic head on CLIP embeddings, 10 classes, 3,200 catalogue photos) | 87.7 % test accuracy; on 8 shared classes 86.7 % vs 62.2 % zero-shot (kurta 73 % vs 0 %) |
-| Automated tests (`npm test`) | 45/45 pass (parser, verifier, size chart, doorstep compare, measurement, tilt, cheat, gate) |
+| Tiny garment model (MobileNetV3-Small, ours, 3.1 MB) on 480 held-out catalogue photos | **91.5 %** vs CLIP + trained head 87.7 % vs zero-shot CLIP 62.2 % (8 shared classes); 35 ms per photo (150–190 ms on a 4× slower CPU) |
+| Automated tests (`npm test`) | 47/47 pass (parser, verifier, size chart, doorstep compare, measurement, tilt, cheat, gate, tiny model) |
 | Measure time | ~0.8–1.4 s for a 2000 px photo (one cloud CPU core) |
-| On-device Peel | ~0.2 s per crop on a cloud CPU, after a one-time model download (~90 MB, cached) |
+| On-device Peel | tiny model ~35 ms after a 3 MB download; CLIP ~0.35 s per crop after a one-time ~90 MB download, only for fabric claims |
 | Category sanity check on 32 small (60×80 px) catalogue photos | bags 4/4, wallets 3/4, t-shirts 3/4, shirts 3/4, dresses 3/4, scarves 3/4, dupattas 1/4 (read as dress), kurtas read as "dress" (same garment family, accepted) |
 
 **Error by phone tilt** (60 pinhole-camera scenes, 6 item types per tilt; "before" = the earlier one-axis un-squash):
@@ -114,7 +116,8 @@ Full architecture, measured latency, cost model and market numbers with sources:
 | Step | Where | Cost |
 |---|---|---|
 | Measure, verify, listing, receipt | phone (code) | ₹0 |
-| Peel (CLIP ViT-B/32) | phone (WebAssembly) | ₹0 |
+| Tiny garment model (ours) | phone (OpenCV.js) | ₹0 |
+| Peel (CLIP ViT-B/32), fabric claims only | phone (WebAssembly) | ₹0 |
 | Speech | browser speech recognition, or type | ₹0 |
 | Optional cloud check | Gemini 2.5 Flash-Lite / Claude Haiku, seller's key, only when unsure | ≈ ₹0.01–0.02 per check at list prices (see ANALYSIS.md) |
 

@@ -25,3 +25,11 @@ test('doorstep: smaller item fails, same item passes', () => {
   assert.equal(compareToReceipt(r, { ...kurta, body_width_cm: 51.5, garment_length_cm: 103.8 }, 'doorstep').ok, true);
   assert.equal(compareToReceipt(r, { ...kurta, colour_lab: [45, 50, 30] }, 'doorstep').ok, false);
 });
+test("tiny model's 'other' (not clothing) flags a garment claim but never a book", () => {
+  const other = { category: { label: 'other', score: 0.9 }, material: { label: null, score: 0 } };
+  const v = verify({ claims: parseClaims('blue kurta size M Rs 699'), m: kurta, peel: other });
+  const f = v.flags.find((x) => x.id === 'category'); assert.ok(f); assert.match(f.found, /clothing/); assert.equal(f.fix, null);
+  const vb = verify({ claims: parseClaims('hardcover book 24 by 16 cm Rs 350'), m: scarf, peel: other });
+  assert.equal(vb.flags.find((x) => x.id === 'category'), undefined);
+  assert.equal(verify({ claims: parseClaims('Rs 350'), m: scarf, peel: other }).category, null);
+});

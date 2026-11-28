@@ -14,7 +14,9 @@ flowchart LR
     MIC["One sentence<br/>speech or typing"] --> C["Claim parser<br/>hi · en · Hinglish · bn"]
     M --> V["Verifier<br/>size chart · dims · colour · purity rules"]
     C --> V
-    M --> P["Peel<br/>CLIP ViT-B/32 on device"]
+    M --> T["Tiny garment model<br/>3 MB · runs in OpenCV.js"]
+    T --> V
+    M --> P["Peel (only for fabric claims)<br/>CLIP ViT-B/32 on device"]
     P --> V
     V --> L["Honest listing<br/>bilingual · CSV · JSON"]
     L --> R["Proof of Measure<br/>SHA-256 receipt · QR"]
@@ -46,7 +48,8 @@ for a mid-range Android phone. That is an approximation: a real-phone run is sti
 |---|---|---|
 | Page ready (warm cache) | 0.5–0.6 s | n/a |
 | Measure one 2000 px photo | 0.7–1.1 s | 3.0–4.7 s |
-| On-device AI, 2 crops | 0.7–0.8 s | 2.2 s |
+| Tiny garment model (category), load + 1 crop | 0.05 s + 0.03–0.05 s | 0.15–0.2 s + 0.15–0.19 s |
+| CLIP, 2 crops (only when a fabric claim needs it) | 0.7–1.2 s | 2.2–2.4 s |
 | Verify, listing, receipt | < 20 ms | < 0.1 s |
 | Synthetic bench, per photo (Node) | 0.7–1.3 s | n/a |
 
@@ -55,19 +58,39 @@ for a mid-range Android phone. That is an approximation: a real-phone run is sti
 | Asset | Raw | Over the wire | When |
 |---|---|---|---|
 | App code (7 modules), CSS, HTML | 121 KB | ≈ 40 KB gzip | first visit |
-| Label embeddings | 122 KB | ≈ 35 KB gzip | first Check |
+| Tiny garment model (fp16 weights) | 3.1 MB | ≈ 2.8 MB gzip | first Check, then cached offline |
+| Label embeddings | 122 KB | ≈ 35 KB gzip | first fabric check |
 | OpenCV.js | 10.4 MB | ≈ 3.4 MB gzip | first photo, then cached |
-| CLIP image model (q8) + ONNX runtime | ≈ 100 MB | ≈ 100 MB | once, then cached by the browser |
+| CLIP image model (q8) + ONNX runtime | ≈ 100 MB | ≈ 100 MB | only when the seller claims a fabric; once, then cached |
 
 The measured cold first run moved 106 MB (uncompressed local server); a warm run moved 17 MB, which was mostly
 OpenCV again, because the local test server sends no cache headers.
 
-**What this means for a seller on mobile data.** Measuring needs only about 3.5 MB, which is a few seconds on 4G. The AI is the heavy part,
-so it is optional by design:
+**What this means for a seller on mobile data.** Measuring plus the garment check need about 6.5 MB, a few seconds on 4G.
+CLIP is the heavy part, so it is only fetched when a check really needs it (a fabric claim like "pure silk"):
 
 - it loads only when needed, and starts in the background while the seller is speaking (skipped when the phone asks to save data or is on 2G/3G);
 - if it can't load within 45 s, every code check still runs and the listing is still honest ("only the code checks ran");
 - once cached, it works offline.
+
+### The tiny garment model (trained by us, `tools/train/train_tiny.py`)
+MobileNetV3-Small, ImageNet start, fine-tuned for 12 epochs on 6,900 Indian catalogue photos (10 garment classes plus "not clothing")
+on 4 CPU cores in 9 minutes: no GPU rented, ₹0. Weights stored as fp16 (3.1 MB). It runs through `cv.dnn` in the OpenCV.js the app
+already loads for measuring, so there is no extra runtime to download.
+
+Same 480 held-out photos for all three:
+
+| Model | Accuracy | Download | Time per photo (cloud CPU / 4× slower) |
+|---|---|---|---|
+| CLIP ViT-B/32 zero-shot (8 shared classes) | 62.2 % | ≈ 100 MB | ≈ 0.35–0.55 s / 1.1–1.2 s |
+| CLIP + our logistic head | 87.7 % | ≈ 100 MB | same |
+| **Tiny model (fp16, in OpenCV.js)** | **91.5 %** (8 shared classes: 91.4 %) | **3.1 MB** | **0.03–0.05 s / 0.15–0.19 s** |
+
+Per class: saree 98 %, wallet 98 %, trousers 100 %, shirt 94 %, bag 92 %, scarf 90 %, dress 88 %, t-shirt 88 %, kurta 85 %, top 83 %.
+The fp16 copy run inside OpenCV.js scores exactly the same as the PyTorch original (91.5 %). An int8 copy (1.7 MB) does not load in
+OpenCV.js 4.10, so fp16 is the smallest working size. The model is only trusted at ≥ 60 % confidence; below that CLIP decides.
+It only judges garment claims: for a book or a box the category is taken as said. Limit: it learned from catalogue photos, and
+on our drawn synthetic flat-lays it is unsure (≈ 40 %), so it correctly hands over to CLIP there. Real flat-lay photos are the next test.
 
 ### Accuracy vs speed: a choice we tested and rejected
 
@@ -132,7 +155,7 @@ The buyer-side Doorstep check also protects honest sellers from false "wrong ite
 ## 5 · What would make it better next
 
 1. A real-phone benchmark with a tape measure (the tool is ready: `tools/bench.mjs` on any folder with `truth.json`).
-2. A smaller image model for low-end phones and mobile data. A trained 10-class head on CLIP embeddings already lifts garment category accuracy from 62 % to 87 % (48 KB, ₹0, 0 ms extra).
+2. Done: a 3 MB tiny garment model (91.5 %) replaces CLIP for the category check. Next: distil CLIP's fabric look into it too, so CLIP is never needed, and fine-tune on real flat-lay photos.
 2b. Verify the phone sensor axes on real iOS and Android phones (the app falls back to the coin when they disagree).
 3. Server-side signing of receipts, so a platform can trust a CP code without trusting the phone.
 4. Two-photo mode for 3D items (shoes, bottles).
