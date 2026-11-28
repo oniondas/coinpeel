@@ -13,7 +13,7 @@ export const T = {
     fit: 'क्या फिट होगा?', fitsay: 'अपनी सबसे सही कमीज़ फैलाओ, बगल में सिक्का रखो, फोटो लो।',
     door: 'सामान सही आया?', doorsay: 'आया हुआ सामान फैलाओ, बगल में सिक्का रखो, फोटो लो।',
     doorok: 'सही सामान आया है', doorbad: 'गलत सामान आया है। वापस करो।',
-    retake: 'फिर से फोटो लो', camera: 'फोटो लो', camRetry: 'कैमरा नहीं खुला। फोटो लो दोबारा दबाओ, फ़ोन का कैमरा खुलेगा।', gallery: 'गैलरी', speak: 'बोलो', check: 'जाँचो', fixall: 'सब ठीक करो', publish: 'बेचो', next: 'आगे',
+    retake: 'फिर से फोटो लो', camera: 'फोटो लो', tapcoin: 'फोटो में सिक्के पर टैप करो', camRetry: 'कैमरा नहीं खुला। फोटो लो दोबारा दबाओ, फ़ोन का कैमरा खुलेगा।', gallery: 'गैलरी', speak: 'बोलो', check: 'जाँचो', fixall: 'सब ठीक करो', publish: 'बेचो', next: 'आगे',
     measured: 'नाप', said: 'आपने कहा', found: 'फोटो में', try: 'देखो कैसे', listening: 'सुन रहे हैं…', level: 'सीधा है, फोटो ले रहे हैं', photocheck: 'फोटो जाँच', almost: 'थोड़ा और सीधा रखो',
   },
   en: {
@@ -25,7 +25,7 @@ export const T = {
     fit: 'Will it fit?', fitsay: 'Lay your best-fitting shirt flat, put the coin next to it, take a photo.',
     door: 'Right item delivered?', doorsay: 'Lay the delivered item flat, put the coin next to it, take a photo.',
     doorok: 'The right item arrived', doorbad: 'Wrong item. Return it.',
-    retake: 'Take the photo again', camera: 'Take photo', camRetry: 'Live camera was blocked. Tap Take photo again to use the phone camera.', gallery: 'Gallery', speak: 'Speak', check: 'Check', fixall: 'Fix all', publish: 'Sell', next: 'Next',
+    retake: 'Take the photo again', camera: 'Take photo', tapcoin: 'Tap the coin in the photo', camRetry: 'Live camera was blocked. Tap Take photo again to use the phone camera.', gallery: 'Gallery', speak: 'Speak', check: 'Check', fixall: 'Fix all', publish: 'Sell', next: 'Next',
     measured: 'Measured', said: 'You said', found: 'Photo says', try: 'Show me', listening: 'Listening…', level: 'Level: taking the photo', photocheck: 'Photo check', almost: 'Hold it a little flatter',
   },
   bn: {
@@ -37,7 +37,7 @@ export const T = {
     fit: 'ফিট হবে?', fitsay: 'তোমার সবচেয়ে ঠিক জামাটা ছড়িয়ে রাখো, পাশে কয়েন রাখো, ছবি তোলো।',
     door: 'ঠিক জিনিস এসেছে?', doorsay: 'যে জিনিস এসেছে সেটা ছড়িয়ে রাখো, পাশে কয়েন রাখো, ছবি তোলো।',
     doorok: 'ঠিক জিনিস এসেছে', doorbad: 'ভুল জিনিস এসেছে। ফেরত দাও।',
-    retake: 'আবার ছবি তোলো', camera: 'ছবি তোলো', camRetry: 'ক্যামেরা খোলেনি। আবার ছবি তোলো চাপো, ফোনের ক্যামেরা খুলবে।', gallery: 'গ্যালারি', speak: 'বলো', check: 'যাচাই', fixall: 'সব ঠিক করো', publish: 'বিক্রি', next: 'এগিয়ে',
+    retake: 'আবার ছবি তোলো', camera: 'ছবি তোলো', tapcoin: 'ছবিতে কয়েনের উপর টাচ করো', camRetry: 'ক্যামেরা খোলেনি। আবার ছবি তোলো চাপো, ফোনের ক্যামেরা খুলবে।', gallery: 'গ্যালারি', speak: 'বলো', check: 'যাচাই', fixall: 'সব ঠিক করো', publish: 'বিক্রি', next: 'এগিয়ে',
     measured: 'মাপ', said: 'তুমি বললে', found: 'ছবিতে', try: 'দেখাও', listening: 'শুনছি…', level: 'সোজা আছে, ছবি তোলা হচ্ছে', photocheck: 'ছবি যাচাই', almost: 'আরেকটু সোজা ধরো',
   },
 };

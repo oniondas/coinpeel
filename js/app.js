@@ -62,7 +62,13 @@ async function loadPhoto(src) {
   const s = Math.min(1, 2000 / Math.max(bmp.width, bmp.height)); // same cap as measure.js, so overlay pixels = photo pixels
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return { canvas: c, imageData: c.getContext('2d').getImageData(0, 0, c.width, c.height), hash: await sha256(bytes) };
+  // Full-resolution copy (up to ~12 MP) for the measurement: the coin rim is re-found there, so a small coin in a far shot
+  // (a t-shirt) still gives a sharp scale. The 2000 px canvas stays for drawing.
+  let full = null; const s2 = Math.min(1, 4032 / Math.max(bmp.width, bmp.height));
+  if (s2 * Math.max(bmp.width, bmp.height) > 2000 * 1.05) { try { const f = document.createElement('canvas'); f.width = Math.round(bmp.width * s2); f.height = Math.round(bmp.height * s2);
+    f.getContext('2d').drawImage(bmp, 0, 0, f.width, f.height); full = f.getContext('2d').getImageData(0, 0, f.width, f.height); } catch (_) { full = null; } }
+  bmp.close?.();
+  return { canvas: c, imageData: c.getContext('2d').getImageData(0, 0, c.width, c.height), full, hash: await sha256(bytes) };
 }
 function bbox(m) { const p = m.overlay.product; let x0 = Infinity, y0 = Infinity, x1 = 0, y1 = 0; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); } return { x0, y0, x1, y1 }; }
 function cropCanvas(src, m, mode, size = 448) {
@@ -170,12 +176,15 @@ function renderSayings() {
 
 async function runMeasure(src, gravity = null) {
   $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = `<div class="mchip"><div><b>…</b><small>measuring</small></div></div>`;
-  if (src) { const ph = await loadPhoto(src); S.photo = ph.canvas; S.img = ph.imageData; S.hash = ph.hash; S.receipt = null; S.v = null; S.gravity = gravity || await sampleSensor(src); }
+  if (src) { const ph = await loadPhoto(src); S.photo = ph.canvas; S.img = ph.imageData; S.imgFull = ph.full; S.coinHint = null; S.hash = ph.hash; S.receipt = null; S.v = null; S.gravity = gravity || await sampleSensor(src); }
   const { cv } = await getCv();
-  S.m = measure(cv, S.img, { coinMm: COINS[$('#coinSel').value].mm, ...(S.gravity ? { gravity: S.gravity } : {}) });
+  const im = S.imgFull || S.img, k = im.width / S.img.width;
+  S.m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.gravity ? { gravity: S.gravity } : {}), ...(S.coinHint ? { coinHint: { x: S.coinHint.x * k, y: S.coinHint.y * k } } : {}) });
   drawOverlay($('#ov1'), S.photo, S.m);
+  const ov = $('#ov1'); ov.classList.toggle('tapcoin', !S.m.ok && /coin_missing|busy_background/.test(S.m.gate));
   if (!S.m.ok) {
-    $('#mChips').innerHTML = ''; $('#gate1').innerHTML = verdictHTML('bad', t('retake'), esc(S.m.reason)); cue('bad'); say(t('retake') + '. ' + S.m.reason);
+    const tap = ov.classList.contains('tapcoin');
+    $('#mChips').innerHTML = ''; $('#gate1').innerHTML = verdictHTML('bad', tap ? t('tapcoin') : t('retake'), esc(S.m.reason)); cue('bad'); say((tap ? t('tapcoin') : t('retake')) + '. ' + S.m.reason);
     $('#next1').disabled = true; $('#peelBtn').disabled = true; openStep(1, false); markDone(); ledger(); return;
   }
   $('#mChips').innerHTML = chipsFor(S.m); cue('ok');
@@ -328,6 +337,12 @@ function initMic() {
 // ---------------- live camera with a coin guide and a level ----------------
 let camTarget = null, stream = null;
 function initCamera() {
+  // "Tap the coin": when the coin was not found, a tap on the photo tells the measurement where to look.
+  $('#ov1').addEventListener('click', (e) => {
+    const c = e.currentTarget; if (!c.classList.contains('tapcoin') || !S.img) return;
+    const r = c.getBoundingClientRect(); S.coinHint = { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height };
+    runMeasure(null, S.gravity);
+  });
   $('#camBtn').onclick = () => openCamera((blob, g) => runMeasure(blob, g), 'camBtn');
   $('#camBtn2').onclick = () => openCamera((blob, g) => runBuyer(blob, g), 'camBtn2');
   $('#camIn').addEventListener('change', (e) => { if (e.target.files[0]) { S.sampleSay = null; runMeasure(e.target.files[0]); } e.target.value = ''; });
@@ -357,9 +372,15 @@ function gravityFromOri(o) {
 }
 async function shoot() {
   if (shooting) return; shooting = true;
-  const v = $('#camV'); const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
   const g = gravityFromOri(ori);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); const cb = camTarget; closeCamera(); shooting = false; cb?.(blob, g);
+  // Real-phone finding: the video stream is often only 1280x720, so a coin at t-shirt distance was ~20 px and got lost.
+  // Ask the camera for a real still photo (full sensor resolution) where the browser allows it; else grab the frame.
+  let blob = null;
+  try { const tr = stream?.getVideoTracks()[0]; if (tr && 'ImageCapture' in window) { const ic = new ImageCapture(tr); const caps = await ic.getPhotoCapabilities().catch(() => null);
+    blob = await ic.takePhoto(caps?.imageWidth?.max ? { imageWidth: caps.imageWidth.max, imageHeight: caps.imageHeight.max } : {}); } } catch (e) { console.warn('still photo unavailable, using the video frame', e); blob = null; }
+  if (!blob) { const v = $('#camV'); const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); }
+  const cb = camTarget; closeCamera(); shooting = false; cb?.(blob, g);
 }
 // Live viewfinder (level bubble, auto-shoot) needs camera access in a top-level secure page. Inside an embed (the claude.ai
 // preview) or without permission, the Camera button becomes the phone's own camera app instead: a file input with capture.
@@ -373,7 +394,7 @@ async function openCamera(cb, which) {
   if (!liveCamOk()) { nativeCamera(); $('#' + (which === 'camBtn2' ? 'camIn2' : 'camIn')).click(); return; }
   try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (_) { /* level sensor optional */ }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 4096 }, height: { ideal: 3072 } }, audio: false });
   } catch (e) { console.warn('live camera refused', e); nativeCamera(); toast?.(t('camRetry')); return; }
   camTarget = cb; ori = null; levelSince = 0; $('#cam').hidden = false; const v = $('#camV'); v.srcObject = stream; await v.play();
   $('#camHint').textContent = t('s1'); say(t('s1say'));

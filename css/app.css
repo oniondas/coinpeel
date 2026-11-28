@@ -197,3 +197,7 @@ pre{background:rgba(29,32,51,.05);border-radius:12px;padding:10px;overflow:auto}
 .listing-actions{display:grid;grid-template-columns:1fr auto auto;gap:8px;margin-top:14px}
 @media (max-width:420px){.actions{grid-template-columns:1fr}.listing-actions{grid-template-columns:1fr 1fr}.listing-actions .btn.sun{grid-column:1/-1}.step h2{font-size:19px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* "Tap the coin": the photo becomes the input when the coin was not found */
+canvas.tapcoin{cursor:crosshair;outline:3px dashed var(--warn,#e8a33d);outline-offset:-3px;animation:tappulse 1.4s ease-in-out infinite}
+@keyframes tappulse{50%{outline-color:transparent}}
+@media (prefers-reduced-motion:reduce){canvas.tapcoin{animation:none}}
