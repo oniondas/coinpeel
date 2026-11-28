@@ -1,7 +1,7 @@
 // CoinPeel v2 app: Sell (4 picture steps) · Fit Twin · Doorstep. Everything runs in the browser.
 import { measure, COINS } from './measure.js';
 import { parseClaims } from './claims.js';
-import { verify, applyFixes, colourFamily, COLOUR_HI } from './verify.js';
+import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
 import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
 import { loadTiny, classifyTiny, tinyState, prefetchTiny } from './tiny.js';
 import { buildListing, makeReceipt, encodeReceipt, decodeReceipt, codeOf, sha256, toCSV, compareToReceipt } from './listing.js';
@@ -102,12 +102,29 @@ function drawOverlay(canvas, photo, m) {
   const c = o.coin; g.save(); g.translate(c.cx, c.cy); g.rotate(c.angle * Math.PI / 180); g.strokeStyle = '#ffd27a'; g.lineWidth = 4 * u;
   g.beginPath(); g.ellipse(0, 0, c.w / 2 + 6 * u, c.h / 2 + 6 * u, 0, 0, 2 * Math.PI); g.stroke(); g.restore();
   label(g, '₹10 = 27 mm', c.cx, c.cy - Math.max(c.w, c.h) / 2 - 18 * u, u, '#1d2033');
-  const r = o.rect; g.setLineDash([10 * u, 7 * u]); g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 2.5 * u; g.beginPath(); r.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke(); g.setLineDash([]);
+  // Garments: the measurements a size chart uses, drawn on the item itself (chest, length, waist...). Flat items: the box,
+  // aligned with the item's own axis.
+  if (o.lines && o.lines.length && m.kind !== 'flat') {
+    for (const l of o.lines) {
+      const pts = l.path ? l.path.map(toImgPt(o)) : [l.a, l.b];
+      g.strokeStyle = '#fff'; g.lineWidth = 4 * u; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 6 * u;
+      g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.shadowBlur = 0;
+      for (const [x, y] of [pts[0], pts[pts.length - 1]]) { g.fillStyle = '#ff7a5c'; g.beginPath(); g.arc(x, y, 7 * u, 0, 2 * Math.PI); g.fill(); }
+      if (l.name === 'length' && !l.path && pts[0][1] < pts[1][1]) pts.reverse();   // label from the hem end, clear of chest and span
+      const f = l.name === 'length' ? 0.28 : 0.5;
+      const mid = l.path ? pts[Math.floor(pts.length * f)] : [pts[0][0] + (pts[1][0] - pts[0][0]) * f, pts[0][1] + (pts[1][1] - pts[0][1]) * f];
+      label(g, `${t('m_' + l.name)} ${l.cm} cm`, mid[0], mid[1] - 24 * u, u, l.name === 'span' ? '#1d2033' : '#ff7a5c');
+    }
+    return;
+  }
+  const r = o.box || o.rect; g.setLineDash([10 * u, 7 * u]); g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 2.5 * u; g.beginPath(); r.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke(); g.setLineDash([]);
   const e01 = Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1]), e12 = Math.hypot(r[2][0] - r[1][0], r[2][1] - r[1][1]);
   const [a, b] = e01 >= e12 ? [[r[0], r[1]], [r[1], r[2]]] : [[r[1], r[2]], [r[0], r[1]]];
-  label(g, `${m.length_cm} cm`, (a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, u, '#ff7a5c');
-  label(g, `${m.width_cm} cm`, (b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, u, '#ff7a5c');
+  const [Lc, Wc] = m.box_cm && o.box ? m.box_cm : [m.length_cm, m.width_cm];
+  label(g, `${Math.max(Lc, Wc)} cm`, (a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, u, '#ff7a5c');
+  label(g, `${Math.min(Lc, Wc)} cm`, (b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, u, '#ff7a5c');
 }
+const toImgPt = () => (p) => p;   // overlay points already come in photo pixels
 function label(g, text, x, y, u, bg) {
   g.font = `700 ${Math.round(19 * u)}px JetBrains Mono, monospace`; const w = g.measureText(text).width + 18 * u, h = 32 * u;
   x = Math.min(Math.max(x, w / 2 + 4), g.canvas.width - w / 2 - 4); y = Math.min(Math.max(y, h / 2 + 4), g.canvas.height - h / 2 - 4);
@@ -115,11 +132,24 @@ function label(g, text, x, y, u, bg) {
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + u);
 }
 const rgbCss = (m) => `rgb(${m.colour_rgb.join(',')})`;
+function measureChips(m) {
+  const q = m.measures || {};
+  if (m.kind === 'top') { const sz = sizeFromWidth(q.chest_cm);
+    // between two sizes (within 0.6 cm of the midpoint): say both, a single letter would be a coin toss
+    const nx = SIZE_CHART.filter((s) => s !== SIZE_CHART.find((z) => z.size === sz.size)).sort((a, b) => Math.abs(a.flat_cm - q.chest_cm) - Math.abs(b.flat_cm - q.chest_cm))[0];
+    const tie = nx && Math.abs(Math.abs(nx.flat_cm - q.chest_cm) - Math.abs(sz.flat_cm - q.chest_cm)) < 0.6;
+    const label = sz.out_of_chart ? '—' : tie ? [sz, nx].sort((a, b) => a.flat_cm - b.flat_cm).map((s) => s.size).join('–') : sz.size;
+    return [['shirt', `${q.chest_cm}`, t('m_chest') + ' cm'], ['ruler', `${q.length_cm}`, t('m_length') + ' cm'], ['shirt', label, `${sz.chest_in_measured}" ` + t('m_chest')]]; }
+  if (m.kind === 'bottom') return [['ruler', `${q.waist_cm}`, t('m_waist') + ' cm'], ['ruler', `${q.length_cm}`, t('m_length') + ' cm'], ['ruler', `${q.leg_cm}`, t('m_leg') + ' cm']];
+  if (m.kind === 'bent') return q.foot_cm ? [['ruler', `${q.foot_cm}`, t('m_foot') + ' cm'], ['ruler', `${q.leg_cm}`, t('m_cuff') + ' cm'], ['ruler', `${q.width_cm}`, t('m_width') + ' cm']]
+    : [['ruler', `${q.along_cm}`, t('m_along') + ' cm'], ['ruler', `${q.width_cm}`, t('m_width') + ' cm']];
+  const [L, W] = m.box_cm || [m.length_cm, m.width_cm];
+  return [['ruler', `${Math.max(L, W)} × ${Math.min(L, W)}`, 'cm']];
+}
 function chipsFor(m) {
   const fam = colourFamily(m.colour_lab);
   const items = [
-    ['ruler', `${m.length_cm} × ${m.width_cm}`, m.garment_like ? t('aslaid') : 'cm'],
-    ...(m.garment_like ? [['shirt', `${m.body_width_cm}`, 'cm chest']] : []),
+    ...measureChips(m),
     [null, getLang() === 'hi' ? COLOUR_HI[fam] : fam, 'colour', rgbCss(m)],
     ['check', `±${m.err_pct}%`, `${m.tilt_deg}° tilt fixed`],
   ];
@@ -191,7 +221,7 @@ async function runMeasure(src, gravity = null) {
   S.t.measure = S.m.ms; $('#next1').disabled = false; $('#peelBtn').disabled = false;
   if (S.sampleSay) { renderSayings(); if (src) $('#said').value = S.sampleSay; }
   markDone(); ledger();
-  say(`${t('measured')}: ${S.m.length_cm} ${getLang() === 'en' ? 'by' : 'x'} ${S.m.width_cm} cm`);
+  say(`${t('measured')}: ` + measureChips(S.m).map(([, v, l]) => `${l.replace(' cm', '')} ${v} cm`).join(', '));
 }
 
 const WEAR = new Set(['kurta', 'tshirt', 'shirt', 'dress', 'top', 'saree', 'scarf', 'bag', 'wallet', 'trousers']);

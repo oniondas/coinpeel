@@ -407,6 +407,10 @@ export function measure(cv, img, opts = {}) {
     const pbest = pa.ratio <= pb.ratio ? pa : pb;
     const profile = pbest.pr, bodyWidthCm = pbest.body, garmentLenCm = pbest.len, garmentLike = pbest.ratio < 0.85;
 
+    // ---- What a seller and a size chart actually use: garment measurements from the outline's landmarks ----
+    let gm = null; try { gm = garmentMeasure(cv, P, opts.kind); } catch (e) { gm = null; }
+    const toImg = ([x, y]) => applyH(S0.Hinv, x * pxPerMm, y * pxPerMm);
+
     // ---- Colour from pixels: Lab median over the product mask (eroded to skip edges/shadows) ----
     const pmask = keep(cv.Mat.zeros(H, W, cv.CV_8UC1));
     const one = new cv.MatVector(); one.push_back(prod.ct); cv.drawContours(pmask, one, 0, new cv.Scalar(255), -1); one.delete();
@@ -462,7 +466,9 @@ export function measure(cv, img, opts = {}) {
       err_pct: +errPct.toFixed(1), blur: +blur.toFixed(0), colour_lab: colourLab.map((x) => +x.toFixed(1)), colour_rgb: colourRgb,
       sheen: +sheen.toFixed(3), profile_cm: profile.map((x) => +x.toFixed(1)), ms: Math.round(ms),
       overlay: { scale: s, W, H, coin: { cx: coin.ell.center.x, cy: coin.ell.center.y, w: coin.ell.size.width, h: coin.ell.size.height, angle: coin.ell.angle },
-        product: Array.from(prod.ct.data32S), rect: rectPoints(rr, pxPerMm, S0.Hinv) },
+        product: Array.from(prod.ct.data32S), rect: rectPoints(rr, pxPerMm, S0.Hinv),
+        ...(gm ? { box: gm.box.map(toImg), lines: gm.lines.map((l) => ({ name: l.name, cm: l.cm, a: toImg(l.a), b: toImg(l.b), ...(l.path ? { path: l.path.map(toImg) } : {}) })) } : {}) },
+      ...(gm ? { kind: gm.kind, measures: gm.measures, box_cm: gm.boxCm } : {}),
     };
   } finally {
     for (const m of mats) { try { m.delete(); } catch (_) { /* already freed */ } }
@@ -599,6 +605,130 @@ function coinFullRes(cv, full, s, ell) {
   if (Math.abs(maj1 / maj0 - 1) > 0.08) return null;           // disagrees with the 2000 px fit: keep that one
   const pts = r.pts.map((v, i) => (v + (i % 2 ? y0 : x0)) * s);
   return { ell: { center: { x: (e.center.x + x0) * s, y: (e.center.y + y0) * s }, size: { width: e.size.width * s, height: e.size.height * s }, angle: e.angle }, pts, fullRes: true };
+}
+// Garment measurements from the corrected outline P (mm). The item is drawn into a small grid aligned with its own axis
+// (principal axis, snapped to the photo's axes when within 12°, since people lay clothes square to the camera), then:
+//  top (t-shirt/kurta/shirt): length (collar to hem), chest (pit to pit, 2.5 cm below the armpit), sleeve span as laid
+//  bottom (shorts/trousers): length, waist (flat), leg opening
+//  bent (socks): length along the item (centre line), width; flat (book/box/scarf): the aligned box.
+function garmentMeasure(cv, P, kindHint) {
+  const pts = cv.matFromArray(P.length, 1, cv.CV_32FC2, P.flat()); const mo = cv.moments(pts, false); pts.delete();
+  let ang = 0.5 * Math.atan2(2 * mo.mu11, mo.mu20 - mo.mu02);
+  const q = ((ang % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2); const snap = Math.PI / 15;
+  if (q < snap) ang -= q; else if (Math.PI / 2 - q < snap) ang += Math.PI / 2 - q;
+  const best = (a) => {
+    const c = Math.cos(a), s = Math.sin(a), R = P.map(([x, y]) => [x * c + y * s, -x * s + y * c]);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const [x, y] of R) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return { a, c, s, R, x0, x1, y0, y1 };
+  };
+  // Try both axes: a t-shirt laid flat can be wider (sleeve span) than long. Keep the reading whose shape signature
+  // (two legs at one end, or a sleeve band at one end) is clearest; with neither, rows run along the long direction.
+  const A1 = analyze(best(ang), kindHint), A2 = analyze(best(ang + Math.PI / 2), kindHint);
+  const sig = (a) => (a.kind === 'bottom' ? 2 + a.strength : a.kind === 'top' ? 1 + a.strength : 0);
+  let pick = sig(A1) === sig(A2) ? (A1.boxCm[0] >= A2.boxCm[0] ? A1 : A2) : (sig(A1) > sig(A2) ? A1 : A2);
+  if (!kindHint && sig(pick) === 0) pick = A1.boxCm[0] >= A2.boxCm[0] ? A1 : A2;
+  return pick;
+  function analyze(F, kindHint) {
+  const ext = Math.max(F.x1 - F.x0, F.y1 - F.y0), res = Math.max(1, ext / 500);  // mm per cell
+  const gw = Math.ceil((F.x1 - F.x0) / res) + 3, gh = Math.ceil((F.y1 - F.y0) / res) + 3;
+  const grid = cv.Mat.zeros(gh, gw, cv.CV_8UC1), poly = cv.matFromArray(F.R.length, 1, cv.CV_32SC2, F.R.flatMap(([x, y]) => [Math.round((x - F.x0) / res) + 1, Math.round((y - F.y0) / res) + 1]));
+  const mv = new cv.MatVector(); mv.push_back(poly); cv.fillPoly(grid, mv, new cv.Scalar(255)); mv.delete(); poly.delete();
+  const gd = grid.data, rowsOf = (gdat, w, h) => { const rows = []; for (let y = 0; y < h; y++) { const runs = []; let st = -1; for (let x = 0; x <= w; x++) { const on = x < w && gdat[y * w + x]; if (on && st < 0) st = x; if (!on && st >= 0) { if (x - st > 1) runs.push([st, x]); st = -1; } } rows.push(runs); } return rows; };
+  const rows = rowsOf(gd, gw, gh); grid.delete();
+  const span = (r) => (r.length ? (r[r.length - 1][1] - r[0][0]) * res : 0), filled = (r) => r.reduce((t, [a, b]) => t + (b - a), 0) * res;
+  const used = rows.map((r, i) => [r, i]).filter(([r]) => r.length); const top0 = used[0][1], bot0 = used[used.length - 1][1], H = bot0 - top0 + 1;
+  const sp = rows.map(span), sm = sp.map((v, i) => (sp[Math.max(0, i - 2)] + sp[Math.max(0, i - 1)] + v + sp[Math.min(gh - 1, i + 1)] + sp[Math.min(gh - 1, i + 2)]) / 5);
+  const toMm = (gx, gy) => { const x = (gx - 1) * res + F.x0, y = (gy - 1) * res + F.y0; return [x * F.c - y * F.s, x * F.s + y * F.c]; };
+  const line = (name, gy, xa, xb) => ({ name, cm: +((xb - xa) * res / 10).toFixed(1), a: toMm(xa, gy + 0.5), b: toMm(xb, gy + 0.5) });
+  const vline = (name, gx, ya, yb) => ({ name, cm: +((yb - ya) * res / 10).toFixed(1), a: toMm(gx, ya), b: toMm(gx, yb) });
+  const frac = (f) => Math.round(top0 + f * (H - 1));
+  const box = [toMm(1, top0), toMm(gw - 2, top0), toMm(gw - 2, bot0 + 1), toMm(1, bot0 + 1)];
+  const boxCm = [+((bot0 - top0 + 1) * res / 10).toFixed(1), +((gw - 3) * res / 10).toFixed(1)];
+  const twoRuns = (y) => rows[y].filter(([a, b]) => (b - a) * res > 15).length >= 2;
+  // --- shape signatures
+  const endTwo = (from, to) => { let n = 0, t = 0; for (let y = from; y <= to; y++) { t++; if (twoRuns(y)) n++; } return n / Math.max(1, t); };
+  const legsBottom = endTwo(frac(0.75), frac(0.97)), legsTop = endTwo(frac(0.03), frac(0.25));
+  const band = (f0, f1) => { const v = sm.slice(frac(f0), frac(f1) + 1).filter((x) => x > 0); return v.length ? median(v) : 0; };
+  const maxTop = Math.max(...sm.slice(top0, frac(0.4) + 1)), maxBot = Math.max(...sm.slice(frac(0.6), bot0 + 1));
+  const bodyUp = band(0.45, 0.75), bodyDown = band(0.25, 0.55), sleevesUp = maxTop / Math.max(1, bodyUp) >= maxBot / Math.max(1, bodyDown);
+  const body = sleevesUp ? bodyUp : bodyDown;
+  let fillAll = 0; rows.forEach((r) => (fillAll += filled(r) * res)); const boxFill = fillAll / Math.max(1, boxCm[0] * boxCm[1] * 100);
+  let kind = kindHint || null, strength = 0;
+  const isBottom = Math.max(legsBottom, legsTop) > 0.5 && Math.min(legsBottom, legsTop) < 0.2, sleeve = (sleevesUp ? maxTop : maxBot) / Math.max(1, body);
+  if (!kind) {
+    if (isBottom && boxFill > 0.58) { kind = 'bottom'; strength = Math.max(legsBottom, legsTop) - Math.min(legsBottom, legsTop); }
+    else if (sleeve > 1.25 && body > 0 && boxFill > 0.58) { kind = 'top'; strength = Math.min(1, sleeve - 1.25); }
+    else if (boxFill < 0.62) kind = 'bent';
+    else kind = 'flat';
+  } else strength = kind === 'top' ? sleeve : kind === 'bottom' ? Math.max(legsBottom, legsTop) : 0;
+  const lines = [], measures = {};
+  if (kind === 'top') {
+    const up = sleevesUp;                    // sleeves at the top of the grid?
+    const yAt = (f) => (up ? frac(f) : frac(1 - f)), dir = up ? 1 : -1;
+    // armpit: walking down from the sleeve band, first row where the width falls back near the body width
+    const yS = sm.indexOf(up ? maxTop : maxBot, up ? 0 : frac(0.6));
+    let yA = yS; while (yA >= top0 && yA <= bot0 && sm[yA] > body * 1.12) yA += dir;
+    const yC = Math.max(top0, Math.min(bot0, yA + dir * Math.round(25 / res)));
+    const rc = rows[yC]; const cx0 = rc[0][0], cx1 = rc[rc.length - 1][1];
+    lines.push(line('chest', yC, cx0, cx1)); measures.chest_cm = lines[0].cm;
+    // length: collar/shoulder top to hem, through the body's middle
+    const xm = Math.round((cx0 + cx1) / 2); let ya = top0, yb = bot0;
+    for (let y = top0; y <= bot0; y++) if (gd_at(rows[y], xm)) { ya = y; break; }
+    for (let y = bot0; y >= top0; y--) if (gd_at(rows[y], xm)) { yb = y + 1; break; }
+    const L1 = vline('length', xm, up ? ya : ya, up ? yb : yb); lines.push(L1); measures.length_cm = L1.cm;
+    const rs = rows[yS]; lines.push(line('span', yS, rs[0][0], rs[rs.length - 1][1])); measures.span_cm = lines[2].cm;
+    void yAt;
+  } else if (kind === 'bottom') {
+    const waistTop = legsBottom >= legsTop, yW = waistTop ? top0 + Math.round(10 / res) : bot0 - Math.round(10 / res);
+    const rw = rows[Math.max(top0, Math.min(bot0, yW))]; lines.push(line('waist', yW, rw[0][0], rw[rw.length - 1][1])); measures.waist_cm = lines[0].cm;
+    const yL = waistTop ? bot0 - Math.round(15 / res) : top0 + Math.round(15 / res); const rl = rows[Math.max(top0, Math.min(bot0, yL))];
+    const leg = rl.reduce((a, r) => (r[1] - r[0] > a[1] - a[0] ? r : a), rl[0]); lines.push(line('leg', yL, leg[0], leg[1])); measures.leg_cm = lines[1].cm;
+    const xm = Math.round((leg[0] + leg[1]) / 2); lines.push(vline('length', xm, top0, bot0 + 1)); measures.length_cm = lines[2].cm;
+  } else if (kind === 'bent') {
+    // A sock lies as an L: measure along its centre line. Shortest path between the two tips, where steps near the edge
+    // cost more, so the path keeps to the middle of the fabric; its length is the length along the item.
+    const g2 = cv.Mat.zeros(gh, gw, cv.CV_8UC1), pl = cv.matFromArray(F.R.length, 1, cv.CV_32SC2, F.R.flatMap(([x, y]) => [Math.round((x - F.x0) / res) + 1, Math.round((y - F.y0) / res) + 1]));
+    const mv2 = new cv.MatVector(); mv2.push_back(pl); cv.fillPoly(g2, mv2, new cv.Scalar(255)); mv2.delete(); pl.delete();
+    const dtm = new cv.Mat(); cv.distanceTransform(g2, dtm, cv.DIST_L2, 5); const dt = Float32Array.from(dtm.data32F); dtm.delete(); g2.delete();
+    const n = gw * gh; let dmax = 0; for (let k = 0; k < n; k++) if (dt[k] > dmax) dmax = dt[k];
+    const dij = (src, centred) => {
+      const D = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), heap = []; D[src] = 0; heap.push([0, src]);
+      const push = (it) => { heap.push(it); let c = heap.length - 1; while (c) { const p2 = (c - 1) >> 1; if (heap[p2][0] <= heap[c][0]) break; [heap[p2], heap[c]] = [heap[c], heap[p2]]; c = p2; } };
+      const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+      heap.length = 0; push([0, src]);
+      while (heap.length) { const [d, k] = pop(); if (d > D[k]) continue; const x = k % gw, y = (k - x) / gw;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue; const kk = yy * gw + xx; if (dt[kk] <= 0) continue;
+          const step = dx && dy ? Math.SQRT2 : 1, w = centred ? step * (1 + 6 * (1 - dt[kk] / dmax) ** 2) : step; if (d + w < D[kk]) { D[kk] = d + w; prev[kk] = k; push([d + w, kk]); } } }
+      return { D, prev };
+    };
+    let seed = 0; for (let k = 0; k < n; k++) if (dt[k] === dmax) { seed = k; break; }
+    const far = (D) => { let b = -1, bk = seed; for (let k = 0; k < n; k++) if (D[k] < Infinity && D[k] > b) { b = D[k]; bk = k; } return bk; };
+    const e1 = far(dij(seed, false).D), e2 = far(dij(e1, false).D), { prev } = dij(e1, true);
+    const path = []; for (let k = e2; k >= 0; k = prev[k]) path.push([k % gw, Math.floor(k / gw)]);
+    const smp = path.filter((_, i) => i % 4 === 0 || i === path.length - 1); let len = 0; for (let i = 1; i < smp.length; i++) len += Math.hypot(smp[i][0] - smp[i - 1][0], smp[i][1] - smp[i - 1][1]) * res;
+    const widths = path.map(([x, y]) => 2 * dt[y * gw + x] * res).filter((w) => w > 0); const wid = widths.length ? median(widths) : 0;
+    measures.along_cm = +(len / 10).toFixed(1); measures.width_cm = +(wid / 10).toFixed(1);
+    // A bent item (sock) has two parts: split the centre line at its corner; each part runs to the outer edge of the bend.
+    const A0 = smp[0], B0 = smp[smp.length - 1], cl = Math.hypot(B0[0] - A0[0], B0[1] - A0[1]) || 1; let ci = -1, dev = 0;
+    smp.forEach(([x, y], i) => { const d = Math.abs((B0[0] - A0[0]) * (A0[1] - y) - (A0[0] - x) * (B0[1] - A0[1])) / cl; if (d > dev) { dev = d; ci = i; } });
+    if (ci > 0 && dev * res > 0.6 * wid) {
+      const seg = (a, b) => { let t = 0; for (let i = a + 1; i <= b; i++) t += Math.hypot(smp[i][0] - smp[i - 1][0], smp[i][1] - smp[i - 1][1]) * res; return t; };
+      const p1 = (seg(0, ci) + wid / 2) / 10, p2 = (seg(ci, smp.length - 1) + wid / 2) / 10;
+      measures.foot_cm = +Math.max(p1, p2).toFixed(1); measures.leg_cm = +Math.min(p1, p2).toFixed(1);
+    }
+    const thin = (arr) => { const st = Math.max(1, Math.floor(arr.length / 20)); return arr.filter((_, i) => i % st === 0 || i === arr.length - 1).map(([x, y]) => toMm(x + 0.5, y + 0.5)); };
+    if (measures.foot_cm) {   // draw the two parts the chips name: foot (heel to toe) and leg (cuff to heel)
+      const s1 = thin(smp.slice(0, ci + 1)), s2 = thin(smp.slice(ci)), firstIsFoot = s1.length && (smp.slice(0, ci + 1).length >= smp.slice(ci).length);
+      const [pf, pl] = firstIsFoot ? [s1, s2] : [s2, s1];
+      lines.push({ name: 'foot', cm: measures.foot_cm, a: pf[0], b: pf[pf.length - 1], path: pf });
+      lines.push({ name: 'cuff', cm: measures.leg_cm, a: pl[0], b: pl[pl.length - 1], path: pl });
+    } else { const pp = thin(smp); lines.push({ name: 'along', cm: measures.along_cm, a: pp[0], b: pp[pp.length - 1], path: pp }); }
+  } else {
+    measures.length_cm = boxCm[0]; measures.width_cm = boxCm[1];
+  }
+  return { kind, strength, lines, measures, box, boxCm };
+  }
+  function gd_at(r, x) { return r.some(([a, b]) => x >= a && x < b); }
 }
 function quadFit(idx, V, W, H) {
   const M = Array.from({ length: 6 }, () => new Float64Array(7));
