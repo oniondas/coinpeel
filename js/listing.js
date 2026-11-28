@@ -76,7 +76,9 @@ export function toCSV(listing, receipt) {
 export function compareToReceipt(r, m2, mode) {
   const garment = !!r.g;
   const pairs = garment ? [['Chest (flat)', r.B, m2.body_width_cm], ['Length', r.GL, m2.garment_length_cm]] : [['Length', r.L, m2.length_cm], ['Width', r.W, m2.width_cm]];
-  const tol = Math.max(3, 1.4 * Math.hypot(r.e, m2.err_pct)) / 100; // combined uncertainty of two independent coin measurements
+  // Combined uncertainty of two independent coin measurements. err_pct is already a summed, worst-case bound for each
+  // photo, so their root-sum-square is the bound for the difference; the old extra x1.4 let a 3 cm narrower kurta pass.
+  const tol = Math.max(3, Math.hypot(r.e, m2.err_pct)) / 100;
   const rows = pairs.map(([k, a, b]) => ({ k, listed: a, now: b, diff: +(b - a).toFixed(1), pct: +(100 * (b - a) / a).toFixed(1), ok: Math.abs(b - a) / a <= tol }));
   const dE = Math.hypot(...r.col.map((x, i) => x - m2.colour_lab[i]));
   const colourOk = dE < 18;

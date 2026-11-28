@@ -25,3 +25,9 @@ test('an un-fixed "XL scarf" is not compared by chest at the door', async () => 
   const r = await makeReceipt({ m: scarf, listing: L, photoHash: '0'.repeat(64), coinLabel: '₹10 coin' }); assert.equal(r.g, 0);
   assert.equal(compareToReceipt(r, scarf, 'doorstep').rows[0].k, 'Length');
 });
+test('doorstep: a kurta 2.9 cm narrower is caught even with ±3.5% and ±4.1% photos', () => {
+  const r = { g: 1, B: 49.7, GL: 102.9, L: 102.9, W: 100, e: 3.5, col: [30, 12, -45] };
+  const m = (B, GL, e) => ({ body_width_cm: B, garment_length_cm: GL, err_pct: e, colour_lab: [30, 12, -45] });
+  assert.equal(compareToReceipt(r, m(46.8, 100.4, 4.1), 'doorstep').ok, false);
+  assert.equal(compareToReceipt(r, m(50.1, 103.2, 3.7), 'doorstep').ok, true);
+});

@@ -278,6 +278,7 @@ async function runMeasure(src, gravity = null) {
   S.m = m; shot.classList.remove('busy');
   drawShot(1, S.photo, S.m);
   const ov = $('#ov1'); ov.classList.toggle('tapcoin', !S.m.ok && /coin_missing|busy_background/.test(S.m.gate));
+  $('#st1').classList.toggle('failed', !S.m.ok); $('#next1').hidden = !S.m.ok;
   if (!S.m.ok) {
     const tap = ov.classList.contains('tapcoin');
     $('#gate1').innerHTML = verdictHTML('bad', tap ? t('tapcoin') : t('retake'), esc(S.m.reason)); cue('bad'); say((tap ? t('tapcoin') : t('retake')) + '. ' + S.m.reason);
