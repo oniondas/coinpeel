@@ -1,0 +1,113 @@
+// CoinPeel · The Peel — AI that looks at the photo so code can check the words.
+// Default: open-source CLIP running ON THE PHONE (transformers.js + WebAssembly) = ₹0 per listing,
+// photo never leaves the device. Optional: any cloud VLM with the seller's own key (Gemini / Claude),
+// used only when on-device confidence is low. Model-agnostic by design.
+
+const TF_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5';
+const MODEL = 'Xenova/clip-vit-base-patch32';
+
+export const GROUPS = {
+  category: {
+    kurta: 'a photo of a kurta laid flat', tshirt: 'a photo of a t-shirt laid flat', shirt: 'a photo of a collared shirt laid flat',
+    saree: 'a photo of a folded saree', scarf: 'a photo of a scarf or dupatta laid flat', dress: 'a photo of a dress laid flat',
+    bag: 'a photo of a bag', wallet: 'a photo of a wallet', book: 'a photo of a book', box: 'a photo of a cardboard box',
+    towel: 'a photo of a towel', bedsheet: 'a photo of a bedsheet',
+  },
+  material: {
+    silk: 'a photo of shiny pure silk fabric', satin: 'a photo of glossy satin fabric', polyester: 'a photo of synthetic polyester fabric',
+    cotton: 'a photo of matte cotton fabric', linen: 'a photo of textured linen fabric', wool: 'a photo of knitted wool',
+    denim: 'a photo of denim fabric', leather: 'a photo of leather', jute: 'a photo of rough jute', paper: 'a photo of paper or cardboard',
+  },
+  pattern: {
+    solid: 'a photo of plain solid colour cloth', printed: 'a photo of printed patterned cloth', embroidered: 'a photo of embroidered cloth',
+    striped: 'a photo of striped cloth', checked: 'a photo of checked plaid cloth', floral: 'a photo of floral print cloth',
+  },
+};
+
+let tf = null, proc = null, vision = null, textEmb = null;
+export const peelState = { status: 'idle', progress: 0, ms: null, backend: null };
+
+export async function loadPeel(onProgress = () => {}) {
+  if (vision) return true;
+  peelState.status = 'loading';
+  tf = await import(/* @vite-ignore */ TF_URL);
+  tf.env.allowLocalModels = false;
+  const progress_callback = (p) => { if (p.status === 'progress' && p.total) { peelState.progress = p.loaded / p.total; onProgress(peelState.progress, p.file); } };
+  const device = (typeof navigator !== 'undefined' && navigator.gpu) ? 'webgpu' : 'wasm';
+  peelState.backend = device;
+  proc = await tf.AutoProcessor.from_pretrained(MODEL);
+  try { vision = await tf.CLIPVisionModelWithProjection.from_pretrained(MODEL, { dtype: 'q8', device: device === 'webgpu' ? 'wasm' : device, progress_callback }); }
+  catch (e) { vision = await tf.CLIPVisionModelWithProjection.from_pretrained(MODEL, { dtype: 'q8', device: 'wasm', progress_callback }); }
+  textEmb = await loadLabelEmbeddings(progress_callback);
+  peelState.status = 'ready';
+  return true;
+}
+
+// Label embeddings are precomputed once (tools/labels.html) and shipped as JSON, so the phone downloads
+// only the image half of CLIP. If the file is missing we compute them here with the text encoder.
+async function loadLabelEmbeddings(progress_callback) {
+  try { const r = await fetch(new URL('./labels.json', import.meta.url)); if (r.ok) { const j = await r.json(); if (j.model === MODEL) return j.groups; } } catch (_) { /* fall through */ }
+  return computeLabelEmbeddings(progress_callback);
+}
+export async function computeLabelEmbeddings(progress_callback) {
+  if (!tf) tf = await import(/* @vite-ignore */ TF_URL);
+  const tok = await tf.AutoTokenizer.from_pretrained(MODEL);
+  const text = await tf.CLIPTextModelWithProjection.from_pretrained(MODEL, { dtype: 'q8', device: 'wasm', progress_callback });
+  const out = {};
+  for (const [g, labels] of Object.entries(GROUPS)) {
+    const keys = Object.keys(labels); const inputs = tok(Object.values(labels), { padding: true, truncation: true });
+    const { text_embeds } = await text(inputs); const d = text_embeds.dims[1]; const arr = text_embeds.data;
+    out[g] = keys.map((k, i) => ({ k, e: normalise(Array.from(arr.slice(i * d, (i + 1) * d))) }));
+  }
+  return out;
+}
+function normalise(v) { const n = Math.hypot(...v) || 1; return v.map((x) => x / n); }
+
+/** peel(canvasOrImageData crop) -> { category:{label,score,top}, material:{…}, pattern:{…}, ms } */
+export async function peel(canvas) {
+  await loadPeel();
+  const t0 = performance.now();
+  const image = rawFromCanvas(canvas).rgb();
+  const inputs = await proc(image);
+  const { image_embeds } = await vision(inputs);
+  const v = normalise(Array.from(image_embeds.data));
+  const res = {};
+  for (const [g, list] of Object.entries(textEmb)) {
+    const logits = list.map(({ e }) => 100 * e.reduce((s, x, i) => s + x * v[i], 0));
+    const mx = Math.max(...logits); const ex = logits.map((l) => Math.exp(l - mx)); const sum = ex.reduce((a, b) => a + b, 0);
+    const probs = list.map(({ k }, i) => ({ label: k, score: ex[i] / sum })).sort((a, b) => b.score - a.score);
+    res[g] = { label: probs[0].label, score: +probs[0].score.toFixed(3), top: probs.slice(0, 3) };
+  }
+  res.ms = Math.round(performance.now() - t0); peelState.ms = res.ms; res.engine = 'CLIP ViT-B/32 · on-device';
+  return res;
+}
+function rawFromCanvas(canvas) { const ctx = canvas.getContext('2d'); const d = ctx.getImageData(0, 0, canvas.width, canvas.height); return new tf.RawImage(d.data, canvas.width, canvas.height, 4); }
+
+// ---------- Optional cloud Peel (bring your own key; used only on low confidence) ----------
+const PROMPT = (said) => `You check e-commerce listings. Look at the product photo. The seller said: "${said}".
+Return ONLY JSON: {"category": one of [kurta,tshirt,shirt,saree,scarf,dress,bag,wallet,book,box,towel,bedsheet,other],
+"material_look": one of [silk,satin,polyester,cotton,linen,wool,denim,leather,jute,paper,unknown],
+"pattern": one of [solid,printed,embroidered,striped,checked,floral], "confidence": 0..1,
+"claims_not_supported_by_photo": [short strings]}`;
+
+export async function cloudPeel({ provider, key, model, jpegDataUrl, said }) {
+  const b64 = jpegDataUrl.split(',')[1];
+  let txt;
+  if (provider === 'gemini') {
+    const m = model || 'gemini-2.5-flash-lite';
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: PROMPT(said) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } }) });
+    const j = await r.json(); txt = j.candidates?.[0]?.content?.parts?.[0]?.text; if (!txt) throw new Error(j.error?.message || 'no answer');
+    return { ...JSON.parse(txt), engine: m, usage: j.usageMetadata };
+  }
+  if (provider === 'claude') {
+    const m = model || 'claude-haiku-5-5';
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: m, max_tokens: 300, temperature: 0, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: PROMPT(said) }] }] }) });
+    const j = await r.json(); txt = j.content?.[0]?.text; if (!txt) throw new Error(j.error?.message || 'no answer');
+    return { ...JSON.parse(txt.replace(/^```json|```$/g, '')), engine: m, usage: j.usage };
+  }
+  throw new Error('unknown provider');
+}

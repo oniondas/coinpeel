@@ -1,0 +1,338 @@
+[
+ {
+  "file": "synth_00_tshirt.jpg",
+  "kind": "tshirt",
+  "surface": "sheet",
+  "length_cm": 78.6,
+  "width_cm": 68.7,
+  "tilt_deg": 7.1,
+  "body_width_cm": 44.7,
+  "rgb": [
+   40,
+   60,
+   140
+  ]
+ },
+ {
+  "file": "synth_01_book.jpg",
+  "kind": "book",
+  "surface": "sheet",
+  "length_cm": 19.1,
+  "width_cm": 15.8,
+  "tilt_deg": 8.2,
+  "body_width_cm": null,
+  "rgb": [
+   40,
+   60,
+   140
+  ]
+ },
+ {
+  "file": "synth_02_book.jpg",
+  "kind": "book",
+  "surface": "sheet",
+  "length_cm": 19.7,
+  "width_cm": 18.6,
+  "tilt_deg": 7.8,
+  "body_width_cm": null,
+  "rgb": [
+   180,
+   40,
+   50
+  ]
+ },
+ {
+  "file": "synth_03_scarf.jpg",
+  "kind": "scarf",
+  "surface": "floor",
+  "length_cm": 49.7,
+  "width_cm": 15.2,
+  "tilt_deg": 9.5,
+  "body_width_cm": null,
+  "rgb": [
+   25,
+   25,
+   30
+  ]
+ },
+ {
+  "file": "synth_04_scarf.jpg",
+  "kind": "scarf",
+  "surface": "wood",
+  "length_cm": 54.0,
+  "width_cm": 17.0,
+  "tilt_deg": 7.4,
+  "body_width_cm": null,
+  "rgb": [
+   240,
+   240,
+   240
+  ]
+ },
+ {
+  "file": "synth_05_tshirt.jpg",
+  "kind": "tshirt",
+  "surface": "floor",
+  "length_cm": 80.3,
+  "width_cm": 75.8,
+  "tilt_deg": 5.9,
+  "body_width_cm": 45.7,
+  "rgb": [
+   240,
+   240,
+   240
+  ]
+ },
+ {
+  "file": "synth_06_scarf.jpg",
+  "kind": "scarf",
+  "surface": "floor",
+  "length_cm": 64.7,
+  "width_cm": 23.8,
+  "tilt_deg": 6.4,
+  "body_width_cm": null,
+  "rgb": [
+   30,
+   120,
+   70
+  ]
+ },
+ {
+  "file": "synth_07_kurta.jpg",
+  "kind": "kurta",
+  "surface": "floor",
+  "length_cm": 108.3,
+  "width_cm": 102.3,
+  "tilt_deg": 6.2,
+  "body_width_cm": 48.7,
+  "rgb": [
+   200,
+   120,
+   160
+  ]
+ },
+ {
+  "file": "synth_08_tshirt.jpg",
+  "kind": "tshirt",
+  "surface": "sheet",
+  "length_cm": 86.2,
+  "width_cm": 75.3,
+  "tilt_deg": 1.8,
+  "body_width_cm": 49.0,
+  "rgb": [
+   230,
+   200,
+   60
+  ]
+ },
+ {
+  "file": "synth_09_kurta.jpg",
+  "kind": "kurta",
+  "surface": "sheet",
+  "length_cm": 110.9,
+  "width_cm": 98.3,
+  "tilt_deg": 3.9,
+  "body_width_cm": 52.8,
+  "rgb": [
+   180,
+   40,
+   50
+  ]
+ },
+ {
+  "file": "synth_10_kurta.jpg",
+  "kind": "kurta",
+  "surface": "sheet",
+  "length_cm": 105.2,
+  "width_cm": 98.0,
+  "tilt_deg": 2.6,
+  "body_width_cm": 50.1,
+  "rgb": [
+   180,
+   40,
+   50
+  ]
+ },
+ {
+  "file": "synth_11_scarf.jpg",
+  "kind": "scarf",
+  "surface": "wood",
+  "length_cm": 60.2,
+  "width_cm": 17.8,
+  "tilt_deg": 9.5,
+  "body_width_cm": null,
+  "rgb": [
+   240,
+   240,
+   240
+  ]
+ },
+ {
+  "file": "synth_12_box.jpg",
+  "kind": "box",
+  "surface": "floor",
+  "length_cm": 17.5,
+  "width_cm": 12.8,
+  "tilt_deg": 13.8,
+  "body_width_cm": null,
+  "rgb": [
+   200,
+   120,
+   160
+  ]
+ },
+ {
+  "file": "synth_13_scarf.jpg",
+  "kind": "scarf",
+  "surface": "sheet",
+  "length_cm": 47.6,
+  "width_cm": 20.8,
+  "tilt_deg": 2.9,
+  "body_width_cm": null,
+  "rgb": [
+   30,
+   120,
+   70
+  ]
+ },
+ {
+  "file": "synth_14_tshirt.jpg",
+  "kind": "tshirt",
+  "surface": "floor",
+  "length_cm": 80.5,
+  "width_cm": 68.4,
+  "tilt_deg": 2.0,
+  "body_width_cm": 45.7,
+  "rgb": [
+   230,
+   200,
+   60
+  ]
+ },
+ {
+  "file": "synth_15_kurta.jpg",
+  "kind": "kurta",
+  "surface": "floor",
+  "length_cm": 101.4,
+  "width_cm": 98.2,
+  "tilt_deg": 12.8,
+  "body_width_cm": 48.3,
+  "rgb": [
+   25,
+   25,
+   30
+  ]
+ },
+ {
+  "file": "synth_16_box.jpg",
+  "kind": "box",
+  "surface": "sheet",
+  "length_cm": 21.7,
+  "width_cm": 11.1,
+  "tilt_deg": 7.6,
+  "body_width_cm": null,
+  "rgb": [
+   180,
+   40,
+   50
+  ]
+ },
+ {
+  "file": "synth_17_scarf.jpg",
+  "kind": "scarf",
+  "surface": "sheet",
+  "length_cm": 65.2,
+  "width_cm": 23.8,
+  "tilt_deg": 10.2,
+  "body_width_cm": null,
+  "rgb": [
+   180,
+   40,
+   50
+  ]
+ },
+ {
+  "file": "synth_18_kurta.jpg",
+  "kind": "kurta",
+  "surface": "wood",
+  "length_cm": 116.0,
+  "width_cm": 98.9,
+  "tilt_deg": 13.4,
+  "body_width_cm": 55.3,
+  "rgb": [
+   240,
+   240,
+   240
+  ]
+ },
+ {
+  "file": "synth_19_wallet.jpg",
+  "kind": "wallet",
+  "surface": "wood",
+  "length_cm": 10.1,
+  "width_cm": 8.0,
+  "tilt_deg": 9.1,
+  "body_width_cm": null,
+  "rgb": [
+   25,
+   25,
+   30
+  ]
+ },
+ {
+  "file": "synth_20_box.jpg",
+  "kind": "box",
+  "surface": "sheet",
+  "length_cm": 24.7,
+  "width_cm": 17.4,
+  "tilt_deg": 8.9,
+  "body_width_cm": null,
+  "rgb": [
+   230,
+   200,
+   60
+  ]
+ },
+ {
+  "file": "synth_21_box.jpg",
+  "kind": "box",
+  "surface": "wood",
+  "length_cm": 18.5,
+  "width_cm": 16.9,
+  "tilt_deg": 2.1,
+  "body_width_cm": null,
+  "rgb": [
+   180,
+   40,
+   50
+  ]
+ },
+ {
+  "file": "synth_22_wallet.jpg",
+  "kind": "wallet",
+  "surface": "floor",
+  "length_cm": 12.0,
+  "width_cm": 10.0,
+  "tilt_deg": 0.3,
+  "body_width_cm": null,
+  "rgb": [
+   30,
+   120,
+   70
+  ]
+ },
+ {
+  "file": "synth_23_book.jpg",
+  "kind": "book",
+  "surface": "floor",
+  "length_cm": 27.0,
+  "width_cm": 13.3,
+  "tilt_deg": 3.5,
+  "body_width_cm": null,
+  "rgb": [
+   180,
+   40,
+   50
+  ]
+ }
+]

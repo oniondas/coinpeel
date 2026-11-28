@@ -1,0 +1,86 @@
+[
+ {
+  "file": "scarf_trap.jpg",
+  "kind": "scarf",
+  "surface": "wood",
+  "length_cm": 62.0,
+  "width_cm": 21.0,
+  "tilt_deg": 6,
+  "body_width_cm": null,
+  "rgb": [
+   178,
+   34,
+   52
+  ]
+ },
+ {
+  "file": "kurta_indigo.jpg",
+  "kind": "kurta",
+  "surface": "sheet",
+  "length_cm": 104.0,
+  "width_cm": 104.0,
+  "tilt_deg": 4,
+  "body_width_cm": 49.5,
+  "rgb": [
+   42,
+   58,
+   128
+  ]
+ },
+ {
+  "file": "kurta_delivered_small.jpg",
+  "kind": "kurta",
+  "surface": "floor",
+  "length_cm": 101.0,
+  "width_cm": 97.0,
+  "tilt_deg": 8,
+  "body_width_cm": 46.2,
+  "rgb": [
+   44,
+   60,
+   126
+  ]
+ },
+ {
+  "file": "kurta_delivered_ok.jpg",
+  "kind": "kurta",
+  "surface": "floor",
+  "length_cm": 104.4,
+  "width_cm": 104.0,
+  "tilt_deg": 5,
+  "body_width_cm": 49.7,
+  "rgb": [
+   40,
+   57,
+   130
+  ]
+ },
+ {
+  "file": "my_tshirt.jpg",
+  "kind": "tshirt",
+  "surface": "sheet",
+  "length_cm": 88.9,
+  "width_cm": 70.0,
+  "tilt_deg": 3,
+  "body_width_cm": 50.5,
+  "rgb": [
+   30,
+   110,
+   70
+  ]
+ },
+ {
+  "file": "book.jpg",
+  "kind": "book",
+  "surface": "wood",
+  "length_cm": 23.4,
+  "width_cm": 15.3,
+  "tilt_deg": 10,
+  "body_width_cm": null,
+  "rgb": [
+   230,
+   200,
+   60
+  ]
+ }
+]

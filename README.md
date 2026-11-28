@@ -1,0 +1,119 @@
+# CoinPeel · the ₹10 coin that stops returns
+
+**One photo with a ₹10 coin + one sentence in the seller's language → a measured, claim-checked listing.
+Then the buyer uses the same coin to check fit before buying and the parcel at the doorstep.**
+
+Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), buildathon 28–29 Nov 2026
+
+- **Live prototype:** https://oniondas.github.io/coinpeel/ (any phone browser, no install)
+- **Demo video (95 s):** see the submission link
+- **Cost:** ₹0.00 AI per listing · 0 server calls · the photo never leaves the phone
+
+---
+
+## The problem
+
+Returns eat small sellers' margins. In Indian online fashion, **20–25 %** of orders come back
+(about 8–10 % across all categories). The top reasons are **size & fit** and **"not as described"**
+(Unicommerce index via ClickPost, 2026; Statista clothing return reasons). Both start in the
+listing: no real measurements, a vague material, and claims the photo doesn't support.
+
+## What CoinPeel does
+
+| Most teams build | CoinPeel |
+|---|---|
+| A chatbot or recommender for buyers | A seller tool that fixes the listing, where returns start |
+| AI-written descriptions (prettier words) | **Measured** size from a coin: a number, not an adjective |
+| Trusts whatever the seller types | **The Peel** checks every spoken claim against the photo |
+| An LLM call for everything | Code first, on-device AI second: **₹0 per listing** |
+| Stops at "publish" | **Same coin at both ends**: Fit Twin before buying, Doorstep check on delivery |
+
+### 1 · The Coin (deterministic, `js/measure.js`)
+A ₹10 coin is exactly 27 mm, so it turns any top-down photo into a ruler.
+- Background model from the photo border (with a lighting-gradient fit), so it works on a floor, bedsheet or table.
+- Cast-shadow suppression (darker, same hue = shadow, not object).
+- **Sub-pixel coin rim**: 180 rays find the sharpest metal edge, then a robust ellipse refit.
+- **Tilt correction**: the coin's ellipse shows how the phone was tilted; the item outline is un-squashed along that axis.
+- Minimum-area rectangle → length × width; a width profile along the garment → **flat chest width** away from the sleeves → size.
+- Colour from the pixels (median CIE-Lab of the eroded item mask), plus a shine measure.
+- **Quality gate** in under 1 s: no coin, blurry, tilted > 20°, busy background, item cut off → a plain retake instruction.
+
+### 2 · One sentence (`js/claims.js`)
+Speak or type in **Hindi, English, Hinglish or Bengali** ("यह शुद्ध रेशम का दुपट्टा है, दो मीटर, साइज़ XL, 450 रुपये").
+A deterministic parser pulls out category, material (+ "pure"/"blend"), size, colour, dimensions
+(including "दो मीटर", "paanch sau"), price and stock.
+
+### 3 · The Peel (AI looks, code checks: `js/peel.js`, `js/verify.js`)
+- **On-device AI:** open-source CLIP ViT-B/32 running in the browser (transformers.js, WebAssembly).
+  The label embeddings are precomputed (`js/labels.json`), so the phone only needs the image encoder.
+  It reads category and pattern from the item crop and the fabric look from a centre close-up (~0.2 s per crop on a cloud CPU).
+- **Code verifier:** size label vs measured chest width (size chart), spoken dimensions vs measured,
+  colour said vs colour in the pixels, "pure silk" vs a synthetic look, category vs photo, required fields.
+- **Return-Risk 0–100** with a reason for every point; red flags **block publishing**; each flag has a one-tap fix.
+- **Optional cloud escalation** (Gemini Flash-Lite or Claude Haiku with the seller's own key) only for low-confidence checks. It is model-agnostic.
+
+### 4 · Honest listing + Proof of Measure (`js/listing.js`)
+Bilingual title and bullets from templates (no AI makes the words prettier than the truth), a size chart
+with this piece highlighted, CSV/JSON export, and a **Proof of Measure** receipt: the measured numbers,
+the outline in mm and the photo's SHA-256, hashed into a short code (e.g. `CP-3C18-075A`) and carried in the
+product link and QR. Editing any number breaks the code.
+
+### 5 · The twist: the same coin on the buyer's side
+- **Fit Twin:** the buyer lays their best-fitting shirt flat with a coin → "This kurta is 0.7 cm wider across the chest than yours: fits like your own."
+- **Doorstep check:** the buyer photographs the delivered item with a coin → compared with the seller's receipt within the two
+  measurements' combined error → "Matches the listing" or "chest −3.4 cm: return justified". Wrong items are caught, and false
+  "not as described" claims against honest sellers stop too.
+
+## Results (honest numbers)
+
+| Test | Result |
+|---|---|
+| Synthetic bench, 24 scenes (books, wallets, boxes, scarves, t-shirts, kurtas; 3 surfaces; 0–14° tilt; perspective; soft shadows) | **24/24 measured, median error 1.24 %, p90 2.30 %, max 3.55 %** |
+| Demo scenes (6) | 6/6, median 1.9 % |
+| Quality gate (tilted 32°, blurred, no coin, busy background) | 4/4 rejected with the right retake message |
+| Automated tests (`npm test`) | 22/22 pass (parser, verifier, size chart, doorstep compare, measurement, gate) |
+| Measure time | ~0.8–1.4 s for a 2000 px photo (one cloud CPU core) |
+| On-device Peel | ~0.2 s per crop on a cloud CPU, after a one-time model download (~90 MB, cached) |
+| Category sanity check on 32 small (60×80 px) catalogue photos | bags 4/4, wallets 3/4, t-shirts 3/4, shirts 3/4, dresses 3/4, scarves 3/4, dupattas 1/4 (read as dress), kurtas read as "dress" (same garment family, accepted) |
+
+The test photos are synthetic scenes rendered with known sizes (`tools/synth.py`). A real-photo check
+with a tape measure is the next step; `tools/bench.mjs` runs on any folder with a `truth.json`.
+
+**Known limits:** it is for flat-lay items (3D items such as shoes and bottles are next, with two photos). From a photo, fabric
+purity can't be proven, only contradicted, so "pure silk" asks for a Silk Mark close-up instead of being trusted. The Proof of Measure
+is tamper-evident (a hash). Server-side signing is the production step.
+
+## Cost per listing
+
+| Step | Where | Cost |
+|---|---|---|
+| Measure, verify, listing, receipt | phone (code) | ₹0 |
+| Peel (CLIP ViT-B/32) | phone (WebAssembly) | ₹0 |
+| Speech | browser speech recognition, or type | ₹0 |
+| Optional cloud check | Gemini 2.5 Flash-Lite / Claude Haiku, seller's key, only when unsure | ≈ ₹0.03–0.1 per check at list prices (estimate) |
+
+## Run it
+
+```bash
+python3 -m http.server 8080        # then open http://localhost:8080
+npm install && npm test            # 22 tests (Node 20+)
+node tools/bench.mjs samples/synth # accuracy bench
+python3 tools/synth.py 24          # regenerate synthetic scenes (opencv-python, numpy)
+```
+There's no build step: plain ES modules. Vendored: OpenCV.js 4.10 (`vendor/opencv.js`) and qrcode-generator.
+CLIP loads from the Hugging Face hub through transformers.js 3.7.5. A service worker caches everything for weak networks.
+
+## Structure
+```
+index.html, css/app.css     mobile-first UI (Sell · Fit Twin · Doorstep)
+js/measure.js               The Coin: OpenCV.js measurement + quality gate
+js/claims.js                multilingual claim parser
+js/peel.js                  on-device CLIP Peel + optional cloud escalation
+js/verify.js                verifier, size chart, Return-Risk
+js/listing.js               bilingual listing, Proof of Measure, buyer compare
+tools/                      synthetic scenes, bench, label embeddings, demo-video recorder
+tests/                      node:test suites
+```
+
+## License
+MIT © 2026 Shounak Das (Team OnionCore)

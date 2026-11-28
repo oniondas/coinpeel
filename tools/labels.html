@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>CoinPeel label embeddings</title>
+<body><pre id="o">computing…</pre>
+<script type="module">
+// Precomputes CLIP text embeddings for the Peel's label prompts → js/labels.json (shipped with the app)
+import { computeLabelEmbeddings, GROUPS } from '../js/peel.js';
+const groups = await computeLabelEmbeddings();
+for (const g of Object.values(groups)) for (const x of g) x.e = x.e.map((v) => +v.toFixed(5));
+window.LABELS = JSON.stringify({ model: 'Xenova/clip-vit-base-patch32', prompts: GROUPS, groups });
+document.getElementById('o').textContent = 'done ' + window.LABELS.length;
+</script>

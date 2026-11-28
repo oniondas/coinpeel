@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CoinPeel · the ₹10 coin that stops returns</title>
+<meta name="description" content="One photo with a ₹10 coin and one sentence in your language: a measured, claim-checked listing. Buyers check fit and deliveries with the same coin.">
+<meta name="theme-color" content="#13213a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Devanagari:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/sell" aria-label="CoinPeel home">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="3.2"/><circle cx="20" cy="20" r="10.5" fill="currentColor" opacity=".18"/><path d="M8 31 L31 8" stroke="var(--accent)" stroke-width="3.2" stroke-linecap="round"/></svg>
+    <span>CoinPeel</span>
+  </a>
+  <nav class="tabs" role="tablist">
+    <a href="#/sell" data-tab="sell" role="tab">Sell</a>
+    <a href="#/fit" data-tab="fit" role="tab">Fit Twin</a>
+    <a href="#/door" data-tab="door" role="tab">Doorstep</a>
+  </nav>
+  <span class="pill" id="costPill" title="AI cost of the current listing">₹0.00 AI</span>
+</header>
+
+<main id="app">
+<!-- ======================= SELL ======================= -->
+<section id="view-sell" class="view">
+  <div class="hero">
+    <h1>The ₹10 coin that stops returns.</h1>
+    <p>One photo with a coin, one sentence in your language. CoinPeel measures the item, peels every claim against the photo, and publishes a listing that won't come back.</p>
+  </div>
+
+  <article class="card step" id="s1">
+    <header><span class="n">1</span><h2>Photo with a ₹10 coin</h2><span class="hint">top-down · plain surface · coin not touching</span></header>
+    <div class="row">
+      <label class="btn primary file"><input type="file" accept="image/*" capture="environment" id="photoIn">Take / upload photo</label>
+      <select id="coinSel" aria-label="Coin used"></select>
+    </div>
+    <div class="samples" id="samples"><span>Try a sample:</span></div>
+    <div class="stage" id="stage1" hidden>
+      <canvas id="ov1"></canvas>
+      <div class="chips" id="mChips"></div>
+      <div class="gate" id="gate1" hidden></div>
+    </div>
+  </article>
+
+  <article class="card step" id="s2">
+    <header><span class="n">2</span><h2>Say it in one sentence</h2><span class="hint">Hindi · English · Hinglish · Bengali</span></header>
+    <div class="row">
+      <button class="btn mic" id="micBtn" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Speak</span></button>
+      <select id="langSel" aria-label="Language"><option value="hi-IN">हिन्दी</option><option value="en-IN">English (India)</option><option value="bn-IN">বাংলা</option></select>
+    </div>
+    <textarea id="said" rows="2" placeholder="e.g. यह शुद्ध रेशम का दुपट्टा है, दो मीटर, साइज़ XL, लाल रंग, 450 रुपये"></textarea>
+    <div class="samples" id="sayings"></div>
+  </article>
+
+  <article class="card step" id="s3">
+    <header><span class="n">3</span><h2>The Peel</h2><span class="hint">AI looks, code checks</span></header>
+    <div class="row"><button class="btn primary" id="peelBtn" type="button" disabled>Peel it</button><span class="muted" id="peelStatus">Needs a photo first.</span></div>
+    <div class="progress" id="peelProg" hidden><i></i></div>
+    <div id="peelOut" hidden>
+      <div class="risk" id="risk"></div>
+      <table class="claims" id="claimTbl"><thead><tr><th>Seller said</th><th>Photo + coin say</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row"><button class="btn" id="fixAll" type="button">Apply all fixes</button><span class="muted" id="aiLine"></span></div>
+      <details class="byok"><summary>Escalate low-confidence checks to a cloud model (optional, your key)</summary>
+        <div class="row"><select id="prov"><option value="gemini">Gemini Flash-Lite</option><option value="claude">Claude Haiku</option></select>
+        <input id="apiKey" type="password" placeholder="API key (stays in this browser)" autocomplete="off"><button class="btn" id="cloudBtn" type="button">Ask cloud</button></div>
+        <p class="muted small">Sent only when you press the button: one 768 px photo + your sentence. Typical cost ≈ ₹0.03–0.1 per check at list prices.</p>
+        <pre class="small" id="cloudOut" hidden></pre>
+      </details>
+    </div>
+  </article>
+
+  <article class="card step" id="s4">
+    <header><span class="n">4</span><h2>Honest listing</h2><span class="hint">measured · bilingual · Proof of Measure</span></header>
+    <div id="listingOut" class="muted">Peel first.</div>
+  </article>
+
+  <footer class="ledger" id="ledger" aria-live="polite"></footer>
+</section>
+
+<!-- ======================= BUYER: FIT TWIN / DOORSTEP ======================= -->
+<section id="view-buyer" class="view" hidden>
+  <div class="hero small"><h1 id="buyerTitle">Will it fit?</h1><p id="buyerLead"></p></div>
+  <article class="card" id="productCard"></article>
+  <div class="row" id="modeSw"><button class="btn" data-m="fit" type="button">Will it fit me?</button><button class="btn" data-m="door" type="button">Check my delivery</button></div>
+  <article class="card step" id="buyerTool">
+    <header><span class="n" id="bN">?</span><h2 id="bH"></h2><span class="hint" id="bHint"></span></header>
+    <div class="row"><label class="btn primary file"><input type="file" accept="image/*" capture="environment" id="buyerIn">Take / upload photo</label></div>
+    <div class="samples" id="bSamples"><span>Try a sample:</span></div>
+    <div class="stage" id="stage2" hidden><canvas id="ov2"></canvas><div class="chips" id="bChips"></div><div class="gate" id="gate2" hidden></div></div>
+    <div id="bResult"></div>
+  </article>
+</section>
+</main>
+
+<div id="toast" role="status" hidden></div>
+<script src="vendor/qrcode.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
