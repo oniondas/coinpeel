@@ -157,7 +157,7 @@ function chipsFor(m) {
 }
 
 // ---------------- SELL: state + steps ----------------
-const S = { step: 1, photo: null, m: null, hash: null, claims: null, peel: null, v: null, listing: null, receipt: null, t: {} };
+const S = { kind: null, step: 1, photo: null, m: null, hash: null, claims: null, peel: null, v: null, listing: null, receipt: null, t: {} };
 
 function openStep(n, speak = true) {
   S.step = n;
@@ -204,12 +204,20 @@ function renderSayings() {
   $$('#sayings button').forEach((b) => (b.onclick = () => { $('#said').value = list[+b.dataset.i]; $('#peelBtn').disabled = !S.m?.ok; prefetchAI(); }));
 }
 
+// What is it? The outline guesses, the seller can say. Real flat-lay photos showed why: shorts with the legs touching
+// and a pair of socks side by side look like other things from the outline alone.
+const KINDS = [['', 'k_auto'], ['top', 'k_top'], ['bottom', 'k_bottom'], ['bent', 'k_socks'], ['flat', 'k_flat']];
+function renderKinds() {
+  const el = $('#kinds'); el.hidden = false;
+  el.innerHTML = KINDS.map(([k, l]) => `<button type="button" data-k="${k}" class="${(S.kind || '') === k ? 'on' : ''}">${t(l)}${!S.kind && k && S.m?.kind === k ? ' ✓' : ''}</button>`).join('');
+  $$('#kinds button').forEach((b) => (b.onclick = () => { S.kind = b.dataset.k || null; runMeasure(null, S.gravity); }));
+}
 async function runMeasure(src, gravity = null) {
   $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = `<div class="mchip"><div><b>…</b><small>measuring</small></div></div>`;
   if (src) { const ph = await loadPhoto(src); S.photo = ph.canvas; S.img = ph.imageData; S.imgFull = ph.full; S.coinHint = null; S.hash = ph.hash; S.receipt = null; S.v = null; S.gravity = gravity || await sampleSensor(src); }
   const { cv } = await getCv();
   const im = S.imgFull || S.img, k = im.width / S.img.width;
-  S.m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.gravity ? { gravity: S.gravity } : {}), ...(S.coinHint ? { coinHint: { x: S.coinHint.x * k, y: S.coinHint.y * k } } : {}) });
+  S.m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.kind ? { kind: S.kind } : {}), ...(S.gravity ? { gravity: S.gravity } : {}), ...(S.coinHint ? { coinHint: { x: S.coinHint.x * k, y: S.coinHint.y * k } } : {}) });
   drawOverlay($('#ov1'), S.photo, S.m);
   const ov = $('#ov1'); ov.classList.toggle('tapcoin', !S.m.ok && /coin_missing|busy_background/.test(S.m.gate));
   if (!S.m.ok) {
@@ -217,7 +225,7 @@ async function runMeasure(src, gravity = null) {
     $('#mChips').innerHTML = ''; $('#gate1').innerHTML = verdictHTML('bad', tap ? t('tapcoin') : t('retake'), esc(S.m.reason)); cue('bad'); say((tap ? t('tapcoin') : t('retake')) + '. ' + S.m.reason);
     $('#next1').disabled = true; $('#peelBtn').disabled = true; openStep(1, false); markDone(); ledger(); return;
   }
-  $('#mChips').innerHTML = chipsFor(S.m); cue('ok');
+  $('#mChips').innerHTML = chipsFor(S.m); cue('ok'); renderKinds();
   S.t.measure = S.m.ms; $('#next1').disabled = false; $('#peelBtn').disabled = false;
   if (S.sampleSay) { renderSayings(); if (src) $('#said').value = S.sampleSay; }
   markDone(); ledger();

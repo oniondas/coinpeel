@@ -112,6 +112,30 @@ def coin(cx_mm, cy_mm, rng):
     bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=r_in * MM, depth=0.06 * MM, location=(cx_mm * MM, -cy_mm * MM, (h + 0.02) * MM))
     core = bpy.context.active_object; core.data.materials.append(metal('core', [200, 200, 204], 0.28))
 
+def photo_sheet(sp, ang, cx, cy, n=120):
+    """The cut-out photo on a fine grid; its alpha cuts the outline (Cycles renders the transparent part as floor)."""
+    Wmm, Hmm = sp['tw'] * sp['mmpx'], sp['th'] * sp['mmpx']; ca, sa = math.cos(ang), math.sin(ang)
+    nx, ny = (n, max(2, round(n * Hmm / Wmm))) if Wmm >= Hmm else (max(2, round(n * Wmm / Hmm)), n)
+    bm = bmesh.new(); V = []
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            x, y = Wmm * i / nx, Hmm * j / ny; X, Y = (x - cx) * ca - (y - cy) * sa, (x - cx) * sa + (y - cy) * ca
+            V.append(bm.verts.new((X * MM, -Y * MM, 0.0005)))
+    uvl = bm.loops.layers.uv.new('UVMap')
+    for j in range(ny):
+        for i in range(nx):
+            q = [j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i]
+            f = bm.faces.new([V[k] for k in q])
+            for lp, k in zip(f.loops, q): lp[uvl].uv = ((k % (nx + 1)) / nx, 1 - (k // (nx + 1)) / ny)
+    for f in bm.faces:
+        f.normal_update()
+        if f.normal.z < 0: f.normal_flip()
+    me = bpy.data.meshes.new('item'); bm.to_mesh(me); bm.free(); ob = bpy.data.objects.new('item', me); bpy.context.collection.objects.link(ob)
+    m, nt, bs = mat('photo'); tx = nt.nodes.new('ShaderNodeTexImage'); tx.image = bpy.data.images.load(sp['tex']); tx.extension = 'CLIP'
+    link(nt, tx.outputs['Color'], bs.inputs['Base Color']); link(nt, tx.outputs['Alpha'], bs.inputs['Alpha'])
+    bs.inputs['Roughness'].default_value = 0.9; bs.inputs['Sheen Weight'].default_value = 0.05; me.materials.append(m)
+    return ob
+
 # ---------------- lights ----------------
 def kelvin(k):
     k /= 100; r = 255 if k <= 66 else 329.7 * (k - 60) ** -0.1332; g = 99.47 * math.log(k) - 161.1 if k <= 66 else 288.1 * (k - 60) ** -0.0755
@@ -152,7 +176,7 @@ def build(sp):
     sc.cycles.use_denoising = True; sc.cycles.max_bounces = 4; sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Base Contrast'
     sc.view_settings.exposure = sp.get('exposure', 0.0)
     kind = sp['kind']; L, Wd = sp['L'], sp['W']
-    pts = garment(L, Wd, kind if kind in ('tshirt', 'kurta') else 'rect')
+    pts = sp['pts'] if 'pts' in sp else garment(L, Wd, kind if kind in ('tshirt', 'kurta') else 'rect')
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]; pw, ph = max(xs), max(ys)
     ang = math.radians(sp.get('angle', rng.uniform(-20, 20))); ca, sa = math.cos(ang), math.sin(ang)
     cx, cy = pw / 2, ph / 2; P = [[(x - cx) * ca - (y - cy) * sa, (x - cx) * sa + (y - cy) * ca] for x, y in pts]
@@ -160,7 +184,9 @@ def build(sp):
     span = max(pw, ph) * MM * 3 + 0.8
     bpy.ops.mesh.primitive_plane_add(size=span * 2, location=(0, 0, 0)); fl = bpy.context.active_object; fl.data.materials.append(surface_material(sp['surface'], rng))
     # item
-    if kind in ('tshirt', 'kurta', 'scarf'):
+    if 'tex' in sp:                            # a real garment photo (cut out), laid flat at a known size
+        ob = photo_sheet(sp, ang, cx, cy); cloth_folds(ob, rng, sp.get('folds', rng.uniform(2, 6)))
+    elif kind in ('tshirt', 'kurta', 'scarf'):
         ob = poly_object('item', P, 0.0005, 1.5, 4); cloth_folds(ob, rng, sp.get('folds', rng.uniform(5, 14)))
         ob.data.materials.append(fabric_material(sp['rgb'], sp.get('pattern', 'solid'), rng))
     else:                                      # book / wallet: a real block with thickness, measured on its top face
@@ -198,10 +224,19 @@ def build(sp):
     Rb = cam.matrix_world.to_3x3().transposed(); g = Rb @ Vector((0, 0, -1)); sensor = [g.x, -g.y, -g.z]   # OpenCV camera axes
     sc.render.image_settings.file_format = 'JPEG'; sc.render.image_settings.quality = 92
     name = f"s_{sp['id']:04d}_{kind}_{sp['surface']}_{sp['light']}_t{int(round(sp['tilt'])):02d}.jpg"; sc.render.filepath = os.path.join(OUT, name)
+    if sp.get('auto_exposure'):              # a phone meters the scene: aim the average at mid-grey, like its auto-exposure
+        full = (sc.render.resolution_percentage, sc.cycles.samples, sc.render.filepath); sc.render.resolution_percentage, sc.cycles.samples = 10, 4
+        for _ in range(2):
+            sc.render.filepath = os.path.join(OUT, '_ae.jpg'); bpy.ops.render.render(write_still=True)
+            im = bpy.data.images.load(sc.render.filepath, check_existing=False); px = im.pixels[:]; bpy.data.images.remove(im)
+            lum = sum(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] for i in range(0, len(px), 4)) / (len(px) / 4)
+            sc.view_settings.exposure = max(-3, min(2, sc.view_settings.exposure + math.log2(max(1e-3, 0.46 / max(lum, 1e-3)) ** 2.2) * 0.8))
+        sc.render.resolution_percentage, sc.cycles.samples, sc.render.filepath = full
     bpy.ops.render.render(write_still=True)
     truth = dict(file=name, kind=kind, surface=sp['surface'], light=sp['light'], tilt_deg=sp['tilt'], f_rel=sp['f_rel'], sensor=[round(x, 4) for x in sensor],
-                 cam_height_m=round(cam.location.z, 3), length_cm=round(max(pw, ph) / 10, 1), width_cm=round(min(pw, ph) / 10, 1),
-                 body_width_cm=round(Wd / 10, 1) if kind in ('tshirt', 'kurta') else None, thick_mm=sp.get('thick'))
+                 cam_height_m=round(cam.location.z, 3), exposure=round(sc.view_settings.exposure, 2), length_cm=round(max(pw, ph) / 10, 1), width_cm=round(min(pw, ph) / 10, 1),
+                 body_width_cm=round(Wd / 10, 1) if kind in ('tshirt', 'kurta') else None, thick_mm=sp.get('thick'),
+                 **({k: sp[k] for k in ('name', 'cat', 'hint', 'truth', 'auto_kind') if k in sp}))
     return truth
 
 rows = []

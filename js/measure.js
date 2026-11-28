@@ -612,9 +612,15 @@ function coinFullRes(cv, full, s, ell) {
 //  bottom (shorts/trousers): length, waist (flat), leg opening
 //  bent (socks): length along the item (centre line), width; flat (book/box/scarf): the aligned box.
 function garmentMeasure(cv, P, kindHint) {
-  const pts = cv.matFromArray(P.length, 1, cv.CV_32FC2, P.flat()); const mo = cv.moments(pts, false); pts.delete();
-  let ang = 0.5 * Math.atan2(2 * mo.mu11, mo.mu20 - mo.mu02);
-  const q = ((ang % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2); const snap = Math.PI / 15;
+  // Axis: the tightest box around the item (its straight hem / waist edges). PCA was unstable on near-square shorts and
+  // drew diagonal lines on real ones.
+  const pts = cv.matFromArray(P.length, 1, cv.CV_32FC2, P.flat()); const rr0 = cv.minAreaRect(pts); pts.delete();
+  let ang = rr0.angle * Math.PI / 180;
+  // ...but keep the photo's own axes when they fit nearly as tightly: an L-shaped sock's tightest box is diagonal.
+  const boxArea = (a) => { const c = Math.cos(a), s2 = Math.sin(a); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of P) { const u = x * c + y * s2, v = -x * s2 + y * c; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); } return (x1 - x0) * (y1 - y0); };
+  if (boxArea(0) <= 1.08 * boxArea(ang)) ang = 0;
+  const q = ((ang % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2), snap = (6) * Math.PI / 180;   // a phone photo is usually square to the item
   if (q < snap) ang -= q; else if (Math.PI / 2 - q < snap) ang += Math.PI / 2 - q;
   const best = (a) => {
     const c = Math.cos(a), s = Math.sin(a), R = P.map(([x, y]) => [x * c + y * s, -x * s + y * c]);
@@ -624,7 +630,7 @@ function garmentMeasure(cv, P, kindHint) {
   // Try both axes: a t-shirt laid flat can be wider (sleeve span) than long. Keep the reading whose shape signature
   // (two legs at one end, or a sleeve band at one end) is clearest; with neither, rows run along the long direction.
   const A1 = analyze(best(ang), kindHint), A2 = analyze(best(ang + Math.PI / 2), kindHint);
-  const sig = (a) => (a.kind === 'bottom' ? 2 + a.strength : a.kind === 'top' ? 1 + a.strength : 0);
+  const sig = (a) => (a.kind === 'bottom' ? 2 + a.strength : a.kind === 'top' ? 1 + a.strength : 0) + (kindHint ? a.strength : 0);
   let pick = sig(A1) === sig(A2) ? (A1.boxCm[0] >= A2.boxCm[0] ? A1 : A2) : (sig(A1) > sig(A2) ? A1 : A2);
   if (!kindHint && sig(pick) === 0) pick = A1.boxCm[0] >= A2.boxCm[0] ? A1 : A2;
   return pick;
@@ -647,20 +653,41 @@ function garmentMeasure(cv, P, kindHint) {
   const twoRuns = (y) => rows[y].filter(([a, b]) => (b - a) * res > 15).length >= 2;
   // --- shape signatures
   const endTwo = (from, to) => { let n = 0, t = 0; for (let y = from; y <= to; y++) { t++; if (twoRuns(y)) n++; } return n / Math.max(1, t); };
-  const legsBottom = endTwo(frac(0.75), frac(0.97)), legsTop = endTwo(frac(0.03), frac(0.25));
+  // Shorts and trousers: the gap between the legs. Real shorts laid flat often have the legs touching, so two separate
+  // runs are rare; the notch (bare floor reaching up into the middle from the hem end) is what stays.
+  const notchFrom = (fromTop) => { let best = 0, bx = -1; const xs0 = Math.round(gw * 0.3), xs1 = Math.round(gw * 0.7);
+    for (let x = xs0; x <= xs1; x++) { let d = 0; if (fromTop) { for (let y = top0; y <= bot0 && !gd_at(rows[y], x); y++) d++; } else { for (let y = bot0; y >= top0 && !gd_at(rows[y], x); y--) d++; }
+      if (d > best) { best = d; bx = x; } }
+    // a gap between two legs has fabric on both sides (the open corner of an L-shaped sock does not)
+    if (bx >= 0) { const yh = fromTop ? top0 + (best >> 1) : bot0 - (best >> 1), r = rows[yh] || [];
+      if (!(r.some(([, b]) => b <= bx) && r.some(([a]) => a > bx))) best = 0; }
+    return { mm: best * res, x: bx }; };
+  const nB = notchFrom(false), nT = notchFrom(true), Hmm = H * res;
+  // How full the outer 3 cm strip at each end is: a waistband is a straight, full edge; a hem end has two legs splaying.
+  const endFill = (fromTop) => { let f = 0, n = 0; for (let d = 0; d <= Math.round(30 / res); d++) { const r = rows[fromTop ? top0 + d : bot0 - d]; if (!r) continue; f += r.reduce((t, [a, b]) => t + b - a, 0); n += gw - 3; } return f / Math.max(1, n); };
+  const efT = endFill(true), efB = endFill(false);
+  const legsBottom = Math.max(endTwo(frac(0.75), frac(0.97)), nB.mm > Math.max(25, 0.1 * Hmm) ? 1 : 0), legsTop = Math.max(endTwo(frac(0.03), frac(0.25)), nT.mm > Math.max(25, 0.1 * Hmm) ? 1 : 0);
   const band = (f0, f1) => { const v = sm.slice(frac(f0), frac(f1) + 1).filter((x) => x > 0); return v.length ? median(v) : 0; };
   const maxTop = Math.max(...sm.slice(top0, frac(0.4) + 1)), maxBot = Math.max(...sm.slice(frac(0.6), bot0 + 1));
   const bodyUp = band(0.45, 0.75), bodyDown = band(0.25, 0.55), sleevesUp = maxTop / Math.max(1, bodyUp) >= maxBot / Math.max(1, bodyDown);
   const body = sleevesUp ? bodyUp : bodyDown;
   let fillAll = 0; rows.forEach((r) => (fillAll += filled(r) * res)); const boxFill = fillAll / Math.max(1, boxCm[0] * boxCm[1] * 100);
+  // Sleeves stick out on BOTH sides of the body; the foot of an L-shaped sock sticks out on one side only.
+  function twoSided() {
+    const yS = sm.indexOf(sleevesUp ? maxTop : maxBot, sleevesUp ? 0 : frac(0.6)), rs = rows[yS]; if (!rs || !rs.length) return false;
+    const ys = sleevesUp ? [frac(0.45), frac(0.75)] : [frac(0.25), frac(0.55)], b0 = [], b1 = [];
+    for (let y = ys[0]; y <= ys[1]; y++) if (rows[y].length) { b0.push(rows[y][0][0]); b1.push(rows[y][rows[y].length - 1][1]); }
+    if (!b0.length) return false; const oL = median(b0) - rs[0][0], oR = rs[rs.length - 1][1] - median(b1);
+    return Math.min(oL, oR) > 0.25 * Math.max(oL, oR, 1);
+  }
   let kind = kindHint || null, strength = 0;
   const isBottom = Math.max(legsBottom, legsTop) > 0.5 && Math.min(legsBottom, legsTop) < 0.2, sleeve = (sleevesUp ? maxTop : maxBot) / Math.max(1, body);
   if (!kind) {
     if (isBottom && boxFill > 0.58) { kind = 'bottom'; strength = Math.max(legsBottom, legsTop) - Math.min(legsBottom, legsTop); }
-    else if (sleeve > 1.25 && body > 0 && boxFill > 0.58) { kind = 'top'; strength = Math.min(1, sleeve - 1.25); }
+    else if (sleeve > 1.25 && body > 0 && boxFill > 0.58 && twoSided()) { kind = 'top'; strength = Math.min(1, sleeve - 1.25); }
     else if (boxFill < 0.62) kind = 'bent';
     else kind = 'flat';
-  } else strength = kind === 'top' ? sleeve : kind === 'bottom' ? Math.max(legsBottom, legsTop) : 0;
+  } else strength = kind === 'top' ? sleeve : kind === 'bottom' ? Math.max(nB.mm, nT.mm) / Math.max(1, Hmm) + Math.max(legsBottom, legsTop) + Math.abs(efT - efB) : 0;
   const lines = [], measures = {};
   if (kind === 'top') {
     const up = sleevesUp;                    // sleeves at the top of the grid?
@@ -679,10 +706,20 @@ function garmentMeasure(cv, P, kindHint) {
     const rs = rows[yS]; lines.push(line('span', yS, rs[0][0], rs[rs.length - 1][1])); measures.span_cm = lines[2].cm;
     void yAt;
   } else if (kind === 'bottom') {
-    const waistTop = legsBottom >= legsTop, yW = waistTop ? top0 + Math.round(10 / res) : bot0 - Math.round(10 / res);
-    const rw = rows[Math.max(top0, Math.min(bot0, yW))]; lines.push(line('waist', yW, rw[0][0], rw[rw.length - 1][1])); measures.waist_cm = lines[0].cm;
-    const yL = waistTop ? bot0 - Math.round(15 / res) : top0 + Math.round(15 / res); const rl = rows[Math.max(top0, Math.min(bot0, yL))];
-    const leg = rl.reduce((a, r) => (r[1] - r[0] > a[1] - a[0] ? r : a), rl[0]); lines.push(line('leg', yL, leg[0], leg[1])); measures.leg_cm = lines[1].cm;
+    // widest row within the band's first 6 cm: a waistband laid a little crooked or a ragged edge must not give a sliver
+    const bandBest = (fromTop, mm0, mm1) => { let by = -1, bw = -1; for (let d = Math.round(mm0 / res); d <= Math.round(Math.min(mm1, 0.15 * Hmm) / res); d++) {
+      const y = fromTop ? top0 + d : bot0 - d; const r = rows[y]; if (!r || !r.length) continue; const w = r[r.length - 1][1] - r[0][0]; if (w > bw) { bw = w; by = y; } } return by; };
+    // Which end is the waist: the end the leg gap opens away from; with the legs lying together, the narrower end
+    // (two legs laid flat spread wider than the waistband: true on 15 of 16 real shorts that showed a gap).
+    const spanAt = (y) => { const r = rows[y]; return r && r.length ? r[r.length - 1][1] - r[0][0] : 0; };
+    const clear = Math.abs(nB.mm - nT.mm) > 0.06 * Hmm;
+    const waistTop = clear ? nB.mm > nT.mm : spanAt(bandBest(true, 5, 60)) <= spanAt(bandBest(false, 5, 60));
+    const yW = bandBest(waistTop, 5, 60); const rw = rows[yW]; lines.push(line('waist', yW, rw[0][0], rw[rw.length - 1][1])); measures.waist_cm = lines[0].cm;
+    const yL = bandBest(!waistTop, 8, 60); const rl = rows[yL];
+    let leg = rl.reduce((a, r) => (r[1] - r[0] > a[1] - a[0] ? r : a), rl[0]);
+    const xn = (waistTop ? nB : nT).x;                     // legs touching: split the hem at the notch
+    if (rl.length === 1) leg = xn > leg[0] + 0.25 * (leg[1] - leg[0]) && xn < leg[1] - 0.25 * (leg[1] - leg[0]) ? (xn - leg[0] >= leg[1] - xn ? [leg[0], xn] : [xn, leg[1]]) : [leg[0], Math.round((leg[0] + leg[1]) / 2)];
+    lines.push(line('leg', yL, leg[0], leg[1])); measures.leg_cm = lines[1].cm;
     const xm = Math.round((leg[0] + leg[1]) / 2); lines.push(vline('length', xm, top0, bot0 + 1)); measures.length_cm = lines[2].cm;
   } else if (kind === 'bent') {
     // A sock lies as an L: measure along its centre line. Shortest path between the two tips, where steps near the edge
@@ -702,23 +739,30 @@ function garmentMeasure(cv, P, kindHint) {
       return { D, prev };
     };
     let seed = 0; for (let k = 0; k < n; k++) if (dt[k] === dmax) { seed = k; break; }
-    const far = (D) => { let b = -1, bk = seed; for (let k = 0; k < n; k++) if (D[k] < Infinity && D[k] > b) { b = D[k]; bk = k; } return bk; };
+    // End points on the fabric's middle, not its corners: search only cells at least ~a third of the width from the edge
+    // (a cuff corner is farther from the toe than the cuff's middle is), then add that margin back at both ends.
+    const inner = [...dt].filter((v) => v > 0).sort((a, b) => a - b), rIn = 0.6 * inner[Math.floor(inner.length * 0.75)];
+    const far = (D) => { let b = -1, bk = seed; for (let k = 0; k < n; k++) if (D[k] < Infinity && dt[k] >= rIn && D[k] > b) { b = D[k]; bk = k; } return bk; };
     const e1 = far(dij(seed, false).D), e2 = far(dij(e1, false).D), { prev } = dij(e1, true);
     const path = []; for (let k = e2; k >= 0; k = prev[k]) path.push([k % gw, Math.floor(k / gw)]);
-    const smp = path.filter((_, i) => i % 4 === 0 || i === path.length - 1); let len = 0; for (let i = 1; i < smp.length; i++) len += Math.hypot(smp[i][0] - smp[i - 1][0], smp[i][1] - smp[i - 1][1]) * res;
+    const smp = path.filter((_, i) => i % 4 === 0 || i === path.length - 1); let len = 2 * rIn * res; for (let i = 1; i < smp.length; i++) len += Math.hypot(smp[i][0] - smp[i - 1][0], smp[i][1] - smp[i - 1][1]) * res;
     const widths = path.map(([x, y]) => 2 * dt[y * gw + x] * res).filter((w) => w > 0); const wid = widths.length ? median(widths) : 0;
     measures.along_cm = +(len / 10).toFixed(1); measures.width_cm = +(wid / 10).toFixed(1);
     // A bent item (sock) has two parts: split the centre line at its corner; each part runs to the outer edge of the bend.
     const A0 = smp[0], B0 = smp[smp.length - 1], cl = Math.hypot(B0[0] - A0[0], B0[1] - A0[1]) || 1; let ci = -1, dev = 0;
     smp.forEach(([x, y], i) => { const d = Math.abs((B0[0] - A0[0]) * (A0[1] - y) - (A0[0] - x) * (B0[1] - A0[1])) / cl; if (d > dev) { dev = d; ci = i; } });
-    if (ci > 0 && dev * res > 0.6 * wid) {
+    let toeFirst = null;
+    if (ci > 0 && ci < smp.length - 1 && dev * res > 0.6 * wid) {
       const seg = (a, b) => { let t = 0; for (let i = a + 1; i <= b; i++) t += Math.hypot(smp[i][0] - smp[i - 1][0], smp[i][1] - smp[i - 1][1]) * res; return t; };
-      const p1 = (seg(0, ci) + wid / 2) / 10, p2 = (seg(ci, smp.length - 1) + wid / 2) / 10;
-      measures.foot_cm = +Math.max(p1, p2).toFixed(1); measures.leg_cm = +Math.min(p1, p2).toFixed(1);
+      // Which end is the toe: it tapers (rounded), the cuff stays a straight tube. Mean half-width over each end's last fifth.
+      const endW = (a, b) => { const v = smp.slice(a, b).map(([x, y]) => dt[y * gw + x]); return v.reduce((t, x) => t + x, 0) / Math.max(1, v.length); };
+      const k5 = Math.max(1, Math.round(smp.length / 5)); toeFirst = endW(0, k5) < endW(smp.length - k5, smp.length);
+      const p1 = (seg(0, ci) + rIn * res + wid / 2) / 10, p2 = (seg(ci, smp.length - 1) + rIn * res + wid / 2) / 10;
+      measures.foot_cm = +(toeFirst ? p1 : p2).toFixed(1); measures.leg_cm = +(toeFirst ? p2 : p1).toFixed(1);
     }
     const thin = (arr) => { const st = Math.max(1, Math.floor(arr.length / 20)); return arr.filter((_, i) => i % st === 0 || i === arr.length - 1).map(([x, y]) => toMm(x + 0.5, y + 0.5)); };
     if (measures.foot_cm) {   // draw the two parts the chips name: foot (heel to toe) and leg (cuff to heel)
-      const s1 = thin(smp.slice(0, ci + 1)), s2 = thin(smp.slice(ci)), firstIsFoot = s1.length && (smp.slice(0, ci + 1).length >= smp.slice(ci).length);
+      const s1 = thin(smp.slice(0, ci + 1)), s2 = thin(smp.slice(ci)), firstIsFoot = toeFirst;
       const [pf, pl] = firstIsFoot ? [s1, s2] : [s2, s1];
       lines.push({ name: 'foot', cm: measures.foot_cm, a: pf[0], b: pf[pf.length - 1], path: pf });
       lines.push({ name: 'cuff', cm: measures.leg_cm, a: pl[0], b: pl[pl.length - 1], path: pl });
@@ -832,3 +876,4 @@ function planeCheck(cv, P, garmentLike) {
     const ang = Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180 / Math.PI; maxDev = Math.max(maxDev, Math.abs(ang - 90)); }
   return { status: maxDev > 6 ? 'fail' : 'pass', maxDev };
 }
+export { garmentMeasure };

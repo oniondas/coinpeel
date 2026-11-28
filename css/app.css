@@ -100,6 +100,7 @@ select,input[type=password],textarea{font:16px var(--body);border:1px solid var(
 .stage{margin-top:14px}
 .stage canvas{width:100%;height:auto;border-radius:18px;display:block;background:#eee}
 .meas{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+.kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.kinds button{font:600 13px inherit;font-family:inherit;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink2);cursor:pointer}.kinds button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .mchip{display:flex;align-items:center;gap:10px;background:#fff;border-radius:16px;padding:10px 12px;border:1px solid var(--line)}
 .mchip .ic{font-size:26px;color:var(--coral)}
 .mchip b{display:block;font:700 19px var(--mono);letter-spacing:-.5px;font-variant-numeric:tabular-nums}
