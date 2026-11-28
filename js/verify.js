@@ -86,8 +86,8 @@ export function verify({ claims, m, peel }) {
         why: `"Pure ${claims.material}" is the claim buyers return items over. Add a close-up of the ${PROOF_MATS[claims.material]}, or list it as "${claims.material}-look".`, fix: { material: `${claims.material}-look`, material_pure: false } });
     if (contradict) {
       const sev = claims.material_pure ? 3 : 2;
-      const fixMat = claims.material_pure ? `${claims.material} blend` : look || claims.material;
-      add({ id: 'material', sev, claim: `${claims.material_pure ? 'Pure ' : ''}${claims.material}`, found: evidence.join(' · '), why: `The photo doesn't support "${claims.material_pure ? 'pure ' : ''}${claims.material}". Say "${fixMat}" or add a fabric close-up.`, fix: { material: fixMat, material_pure: false } });
+      const fixMat = look && conf >= 0.4 ? look : `${claims.material}-look`;
+      add({ id: 'material', sev, claim: `${claims.material_pure ? 'Pure ' : ''}${claims.material}`, found: evidence.join(' · '), why: `The photo doesn't support "${claims.material_pure ? 'pure ' : ''}${claims.material}". Say "${fixMat}", or add a close-up of the fabric tag.`, fix: { material: fixMat, material_pure: false } });
     }
   }
   // 5. Category said vs what the AI sees
