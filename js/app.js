@@ -265,7 +265,7 @@ async function runMeasure(src, gravity = null) {
   // a new measurement makes the old check and the old proof stale
   S.v = null; S.receipt = null; S.listing = null; S.m = null; $('#peelOut').hidden = true;
   $('#st1').classList.add('has-photo'); $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = ''; $('#kinds').hidden = true;
-  $('#next1').disabled = true; $('#peelBtn').disabled = true; $('#ov1').classList.remove('tapcoin');
+  $('#next1').disabled = true; $('#next1').hidden = true; $('#peelBtn').disabled = true; $('#ov1').classList.remove('tapcoin');
   drawShot(1, S.photo, null); shot.classList.add('busy'); shot.style.setProperty('--h', `${Math.max(40, $('#ov1').clientHeight - 2)}px`); markDone();
   if (src && booted) { const y = $('#dots').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
   let m;

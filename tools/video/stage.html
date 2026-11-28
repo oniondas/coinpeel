@@ -1,26 +1,27 @@
 <!doctype html><html><head><meta charset="utf-8"><title>CoinPeel demo stage</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Devanagari:wght@600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&family=Anek+Devanagari:wdth,wght@75..125,400..800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#13213a;font-family:Inter,'Noto Sans Devanagari',sans-serif;color:#f6f4ee}
-.left{position:absolute;left:110px;top:0;bottom:0;width:900px;display:flex;flex-direction:column;justify-content:center}
-.k{font:700 22px 'JetBrains Mono';letter-spacing:4px;color:#d0532a;text-transform:uppercase;margin-bottom:22px;min-height:26px}
-h1{font-size:74px;line-height:1.04;margin:0 0 26px;letter-spacing:-2px;font-weight:800}
-p{font-size:33px;line-height:1.38;margin:0;color:#c9d1e2;max-width:860px}
-p b{color:#fff}.m{font-family:'JetBrains Mono';color:#8ee0b0}
-.small{position:absolute;left:110px;bottom:46px;font:500 18px 'JetBrains Mono';color:#7f8aa3}
-.brand{position:absolute;left:110px;top:56px;display:flex;align-items:center;gap:14px;font:800 30px Inter}
-.brand svg{width:44px;height:44px}
-.phone{position:absolute;right:150px;top:50px;width:470px;height:980px;border-radius:52px;background:#0b1424;padding:18px;box-shadow:0 40px 90px rgba(0,0,0,.45),0 0 0 2px #26365a}
-.phone iframe{width:434px;height:944px;border:0;border-radius:36px;background:#f6f4ee}
-.fade{transition:opacity .45s}.hide{opacity:0}
-.full{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;padding:0 160px;background:#13213a;z-index:3}
-.full h1{font-size:110px}.full p{font-size:40px;max-width:1300px}
-.stats{display:flex;gap:28px;margin-top:46px}.stat{background:#1c2c4b;border-radius:20px;padding:24px 30px}.stat b{display:block;font:800 54px 'JetBrains Mono';color:#d0532a}.stat span{font-size:22px;color:#c9d1e2}
+/* Same system as the app: ink, steel, brass for what was measured. One phone, one sentence at a time. */
+*{box-sizing:border-box}html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#111418;font-family:'Anek Latin','Anek Devanagari',sans-serif;color:#fff}
+.left{position:absolute;left:120px;top:0;bottom:0;width:880px;display:flex;flex-direction:column;justify-content:center}
+.k{font:500 26px/1 'Anek Latin';color:#c9a14a;margin-bottom:22px;min-height:26px}
+h1{font-size:80px;line-height:1.02;margin:0 0 28px;letter-spacing:-.01em;font-weight:700}
+p{font-size:34px;line-height:1.4;margin:0;color:#b8bec8;max-width:860px}
+p b{color:#fff;font-weight:600}.m{color:#c9a14a}
+.small{position:absolute;left:120px;bottom:48px;font:400 20px 'Anek Latin';color:#6b7280}
+.brand{position:absolute;left:120px;top:58px;display:flex;align-items:center;gap:14px;font:700 32px 'Anek Latin'}
+.brand svg{width:40px;height:40px;overflow:visible}
+.phone{position:absolute;right:160px;top:50px;width:466px;height:980px;border-radius:54px;background:#000;padding:16px;box-shadow:0 0 0 2px #2a2f37}
+.phone iframe{width:434px;height:948px;border:0;border-radius:40px;background:#fff}
+.fade{transition:opacity .4s}.hide{opacity:0}
+.full{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;padding:0 170px;background:#111418;z-index:3}
+.full h1{font-size:116px}.full p{font-size:40px;max-width:1300px}
+.stats{display:flex;gap:80px;margin-top:64px}.stat b{display:block;font:600 76px/1 'Anek Latin';font-stretch:85%;color:#fff;margin-bottom:10px}.stat span{font-size:24px;color:#8b929c}
 </style></head><body>
-<div class="brand"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="none" stroke="#f6f4ee" stroke-width="3.2"/><circle cx="20" cy="20" r="10.5" fill="#f6f4ee" opacity=".18"/><path d="M8 31 L31 8" stroke="#d0532a" stroke-width="3.2" stroke-linecap="round"/></svg>CoinPeel</div>
+<div class="brand"><svg viewBox="0 0 40 40"><defs><clipPath id="c"><path d="M-4 -4H11.46L44 28.54V44H-4z"/></clipPath></defs><g clip-path="url(#c)"><circle cx="20" cy="20" r="17" fill="#a07a26"/><circle cx="20" cy="20" r="10.5" fill="#c9cdd3"/></g><path d="M18.52 3.06A17 17 0 0 0 36.94 21.48z" fill="#fff" stroke="#111418" stroke-width="1.2"/></svg>CoinPeel</div>
 <div class="left fade" id="cap"><div class="k" id="k"></div><h1 id="h"></h1><p id="p"></p></div>
 <div class="phone"><iframe id="app" src="../../index.html#sell"></iframe></div>
-<div class="small" id="foot">Team OnionCore · Code to Cart 2026 · demo photos: rendered test scenes with known sizes</div>
+<div class="small" id="foot">Team OnionCore · Code to Cart 2026 · demo photos are rendered test scenes with known sizes</div>
 <div class="full fade" id="full"><div class="k" id="fk"></div><h1 id="fh"></h1><p id="fp"></p><div class="stats" id="fs"></div></div>
 <script>
 window.cap = (k, h, p) => { const c = document.getElementById('cap'); c.classList.add('hide'); setTimeout(() => { document.getElementById('k').textContent = k; document.getElementById('h').innerHTML = h; document.getElementById('p').innerHTML = p; c.classList.remove('hide'); }, 300); };
