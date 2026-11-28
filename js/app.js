@@ -328,8 +328,11 @@ function initMic() {
 // ---------------- live camera with a coin guide and a level ----------------
 let camTarget = null, stream = null;
 function initCamera() {
-  $('#camBtn').onclick = () => openCamera((blob, g) => runMeasure(blob, g));
-  $('#camBtn2').onclick = () => openCamera((blob, g) => runBuyer(blob, g));
+  $('#camBtn').onclick = () => openCamera((blob, g) => runMeasure(blob, g), 'camBtn');
+  $('#camBtn2').onclick = () => openCamera((blob, g) => runBuyer(blob, g), 'camBtn2');
+  $('#camIn').addEventListener('change', (e) => { if (e.target.files[0]) { S.sampleSay = null; runMeasure(e.target.files[0]); } e.target.value = ''; });
+  $('#camIn2').addEventListener('change', (e) => { if (e.target.files[0]) runBuyer(e.target.files[0]); e.target.value = ''; });
+  if (!liveCamOk()) nativeCamera();
   $('#camClose').onclick = closeCamera;
   $('#shutter').onclick = () => shoot();
 }
@@ -358,12 +361,20 @@ async function shoot() {
   const g = gravityFromOri(ori);
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); const cb = camTarget; closeCamera(); shooting = false; cb?.(blob, g);
 }
-async function openCamera(cb) {
-  if (!navigator.mediaDevices?.getUserMedia) { $('#photoIn').click(); return; }
+// Live viewfinder (level bubble, auto-shoot) needs camera access in a top-level secure page. Inside an embed (the claude.ai
+// preview) or without permission, the Camera button becomes the phone's own camera app instead: a file input with capture.
+function liveCamOk() {
+  try { const fp = document.permissionsPolicy || document.featurePolicy; if (fp && !fp.allowsFeature('camera')) return false; } catch (_) { /* old browser */ }
+  let top = true; try { top = window.top === window.self; } catch (_) { top = false; }
+  return !!(navigator.mediaDevices?.getUserMedia) && window.isSecureContext && top;
+}
+function nativeCamera() { for (const b of ['camBtn', 'camBtn2']) { $('#' + b).hidden = true; $('#' + b + 'L').hidden = false; } }
+async function openCamera(cb, which) {
+  if (!liveCamOk()) { nativeCamera(); $('#' + (which === 'camBtn2' ? 'camIn2' : 'camIn')).click(); return; }
   try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (_) { /* level sensor optional */ }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false });
-  } catch (_) { (location.hash.startsWith('#sell') || !location.hash ? $('#photoIn') : $('#buyerIn')).click(); return; }
+  } catch (e) { console.warn('live camera refused', e); nativeCamera(); toast?.(t('camRetry')); return; }
   camTarget = cb; ori = null; levelSince = 0; $('#cam').hidden = false; const v = $('#camV'); v.srcObject = stream; await v.play();
   $('#camHint').textContent = t('s1'); say(t('s1say'));
   window.addEventListener('deviceorientation', onTilt);
