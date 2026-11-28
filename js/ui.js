@@ -5,6 +5,7 @@ export const LANGS = { hi: { glyph: 'अ', name: 'हिन्दी', speech: '
 
 export const T = {
   hi: {
+    tab_sell: 'बेचो', tab_fit: 'फिट', tab_door: 'डिलीवरी', r1: 'फोटो', r2: 'बोलो', r3: 'जाँच', r4: 'लिस्ट', coin: 'सिक्का', trysample: 'या नमूना आज़माओ', trysaying: 'या ऐसे बोलो', measuring: 'नाप रहे हैं', whatis: 'यह क्या है?', fix: 'ठीक करो', pub: 'लिस्टिंग बनाओ', share: 'ग्राहक को भेजो', newl: 'नई लिस्टिंग', copied: 'लिंक कॉपी हो गया', c_what: 'क्या', c_fabric: 'कपड़ा', c_size: 'साइज़', c_colour: 'रंग', c_price: 'दाम', size: 'साइज़', colour: 'रंग', tiltfixed: 'झुकाव ठीक किया', badphoto: 'यह फोटो नहीं खुली। दूसरी फोटो लो।', listed: 'लिस्टिंग', yours: 'आपका', delivered: 'जो आया',
     s1: 'सिक्का रखो, फोटो लो', s1say: 'चीज़ को ज़मीन पर फैलाओ। बगल में दस रुपये का सिक्का रखो। ऊपर से फोटो लो।',
     s2: 'बोलो क्या बेच रहे हो', s2say: 'माइक दबाओ और एक लाइन में बताओ: क्या है, कपड़ा, साइज़, रंग और दाम।',
     s3: 'जाँच', s3say: 'अब हम आपकी बात को फोटो से मिलाते हैं।',
@@ -17,6 +18,7 @@ export const T = {
     measured: 'नाप', said: 'आपने कहा', found: 'फोटो में', try: 'देखो कैसे', listening: 'सुन रहे हैं…', level: 'सीधा है, फोटो ले रहे हैं', photocheck: 'फोटो जाँच', almost: 'थोड़ा और सीधा रखो',
   },
   en: {
+    tab_sell: 'Sell', tab_fit: 'Fit check', tab_door: 'Doorstep', r1: 'Photo', r2: 'Say', r3: 'Check', r4: 'List', coin: 'Coin', trysample: 'Or try a sample', trysaying: 'Or try saying', measuring: 'Measuring', whatis: 'What is it?', fix: 'Fix', pub: 'Publish listing', share: 'Share with buyers', newl: 'New listing', copied: 'Link copied', c_what: 'what', c_fabric: 'fabric', c_size: 'size', c_colour: 'colour', c_price: 'price', size: 'Size', colour: 'colour', tiltfixed: 'tilt fixed', badphoto: 'This photo could not be opened. Try another one.', listed: 'listing', yours: 'yours', delivered: 'delivered',
     s1: 'Coin down, take a photo', s1say: 'Lay the item flat. Put a ten rupee coin next to it. Take the photo from straight above.',
     s2: 'Say what you are selling', s2say: 'Press the mic and say one sentence: what it is, the fabric, size, colour and price.',
     s3: 'Check', s3say: 'Now we match your words with the photo.',
@@ -29,6 +31,7 @@ export const T = {
     measured: 'Measured', said: 'You said', found: 'Photo says', try: 'Show me', listening: 'Listening…', level: 'Level: taking the photo', photocheck: 'Photo check', almost: 'Hold it a little flatter',
   },
   bn: {
+    tab_sell: 'বিক্রি', tab_fit: 'ফিট', tab_door: 'ডেলিভারি', r1: 'ছবি', r2: 'বলো', r3: 'যাচাই', r4: 'লিস্ট', coin: 'কয়েন', trysample: 'অথবা নমুনা দেখো', trysaying: 'অথবা এভাবে বলো', measuring: 'মাপা হচ্ছে', whatis: 'এটা কী?', fix: 'ঠিক করো', pub: 'লিস্টিং বানাও', share: 'ক্রেতাকে পাঠাও', newl: 'নতুন লিস্টিং', copied: 'লিঙ্ক কপি হয়েছে', c_what: 'কী', c_fabric: 'কাপড়', c_size: 'সাইজ', c_colour: 'রং', c_price: 'দাম', size: 'সাইজ', colour: 'রং', tiltfixed: 'হেলানো ঠিক করা হয়েছে', badphoto: 'এই ছবি খোলা গেল না। অন্য ছবি নাও।', listed: 'লিস্টিং', yours: 'তোমার', delivered: 'যা এসেছে',
     s1: 'কয়েন রাখো, ছবি তোলো', s1say: 'জিনিসটা মেঝেতে ছড়িয়ে রাখো। পাশে দশ টাকার কয়েন রাখো। উপর থেকে ছবি তোলো।',
     s2: 'বলো কী বিক্রি করছ', s2say: 'মাইক টেপো আর এক লাইনে বলো: কী জিনিস, কাপড়, সাইজ, রং আর দাম।',
     s3: 'যাচাই', s3say: 'এবার তোমার কথা ছবির সাথে মেলানো হচ্ছে।',
@@ -95,11 +98,26 @@ const P = {
   retake: '<path d="M10 24a14 14 0 1 0 4-10"/><path d="M8 8v8h8"/>',
   next: '<path d="M10 24h28M28 14l10 10-10 10"/>',
   play: '<path d="M16 10l22 14-22 14z" class="f"/>',
+  down: '<path d="M24 8v22M14 22l10 10 10-10M10 40h28"/>',
+  send: '<path d="M6 24L42 7l-9 34-9-13z" class="f"/><path d="M24 28L42 7"/>',
 };
 export const icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 48 48" aria-hidden="true">${P[name] || ''}</svg>`;
 
 // Big traffic-light verdict: colour + glyph + spoken sentence. No reading needed.
 export function verdictHTML(level, text, sub) {
   const g = level === 'ok' ? '<path d="M14 25l7 7 14-15"/>' : level === 'warn' ? '<path d="M24 12v14M24 34v1"/>' : '<path d="M15 15l18 18M33 15L15 33"/>';
-  return `<div class="verdict ${level}" role="status"><svg viewBox="0 0 48 48" aria-hidden="true">${g}</svg><div><b>${text}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
+  return `<div class="verdict ${level} stampin" role="status"><svg viewBox="0 0 48 48" aria-hidden="true">${g}</svg><div><b>${text}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
 }
+
+// Motion helpers. Everything checks the phone's "reduce motion" setting first.
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Roll a number up to its value (tabular digits, so nothing shifts). Text that is not a plain number is left alone.
+export function countUp(el, ms = 520) {
+  const txt = el.textContent, m = txt.match(/^(\D*)(\d+(?:\.\d+)?)(.*)$/s);
+  if (!m || calm()) return;
+  const end = +m[2], dp = (m[2].split('.')[1] || '').length, t0 = performance.now();
+  const step = (now) => { const k = Math.min(1, (now - t0) / ms), e = 1 - (1 - k) ** 3; el.textContent = m[1] + (end * e).toFixed(dp) + m[3]; if (k < 1) requestAnimationFrame(step); else el.textContent = txt; };
+  requestAnimationFrame(step);
+}
+// Restart a CSS animation class on an element.
+export function replay(el, cls = 'go') { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }

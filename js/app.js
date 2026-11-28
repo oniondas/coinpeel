@@ -5,12 +5,14 @@ import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART 
 import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
 import { loadTiny, classifyTiny, tinyState, prefetchTiny } from './tiny.js';
 import { buildListing, makeReceipt, encodeReceipt, decodeReceipt, codeOf, sha256, toCSV, compareToReceipt } from './listing.js';
-import { LANGS, t, getLang, setLang, say, cue, icon, verdictHTML, setVoice, voiceEnabled } from './ui.js';
+import { LANGS, t, getLang, setLang, say, cue, icon, verdictHTML, setVoice, voiceEnabled, calm, countUp, replay } from './ui.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const toast = (msg) => { const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (el.hidden = true), 2400); };
+const toast = (msg) => { const el = $('#toast'); el.textContent = msg; el.hidden = true; void el.offsetWidth; el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (el.hidden = true), 2600); };
+const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+const f1 = (x) => +(+x).toFixed(1);
 const now = () => performance.now();
 
 const SAMPLES = [
@@ -33,11 +35,18 @@ function paint() {
   $$('[data-icon]').forEach((e) => { e.innerHTML = icon(e.dataset.icon); });
   $$('[data-t]').forEach((e) => { e.textContent = t(e.dataset.t); });
   $$('.say').forEach((e) => { e.innerHTML = icon('sound'); });
-  $('#voiceBtn').innerHTML = icon(voiceEnabled() ? 'sound' : 'mute');
+  $('#voiceBtn').innerHTML = icon(voiceEnabled() ? 'sound' : 'mute'); $('#voiceBtn').setAttribute('aria-pressed', voiceEnabled());
   $('#langs').innerHTML = Object.entries(LANGS).map(([k, l]) => `<button type="button" data-l="${k}" aria-pressed="${k === getLang()}" aria-label="${l.name}">${l.glyph}</button>`).join('');
-  $$('#langs button').forEach((b) => (b.onclick = () => { setLang(b.dataset.l); paint(); renderSayings(); if (S.v) renderAll(); say(t(curSayKey()), true); }));
+  $$('#langs button').forEach((b) => (b.onclick = () => { setLang(b.dataset.l); paint(); renderSayings(); relabel(); say(t(curSayKey()), true); }));
   $('#said').placeholder = SAYINGS[getLang()][0];
   $('#micLbl').textContent = t('speak');
+  renderTokens();
+}
+// Language changed: redraw everything that carries words, without re-measuring and without replaying the animations.
+function relabel() {
+  if (S.m?.ok && S.photo) { drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, false); renderKinds(); }
+  if (S.v) renderAll();
+  if (!$('#view-buyer').hidden) { $('#bH').textContent = t(B.mode === 'door' ? 'door' : 'fit'); if (B.receipt) renderProduct(B.receipt); if (B.last) renderBuyerResult(false); }
 }
 function curSayKey() { return location.hash.startsWith('#door') ? 'doorsay' : location.hash.startsWith('#fit') ? 'fitsay' : `s${S.step}say`; }
 
@@ -90,46 +99,48 @@ function cropMasked(src, m, size = 320) {
 }
 function jpegDataUrl(src, max = 768) { const k = Math.min(1, max / Math.max(src.width, src.height)); const c = document.createElement('canvas'); c.width = Math.round(src.width * k); c.height = Math.round(src.height * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85); }
 
-function drawOverlay(canvas, photo, m) {
-  const W = photo.width, H = photo.height; canvas.width = W; canvas.height = H;
-  const g = canvas.getContext('2d'); g.drawImage(photo, 0, 0);
+// The photo goes on the canvas once. Everything measured (outline, coin, lines, labels) is an SVG layer on top, sized in
+// screen pixels so labels stay readable on any photo, and drawn on with CSS (no canvas redraws, so it stays smooth).
+let tagCtx = null;
+function tagWidth(text, fs) { tagCtx = tagCtx || document.createElement('canvas').getContext('2d'); tagCtx.font = `700 ${fs}px JetBrains Mono, monospace`; return tagCtx.measureText(text).width; }
+function fitScale(c) { const cw = c.clientWidth || 340, ch = c.clientHeight || cw * c.height / c.width; return Math.min(cw / c.width, ch / c.height); }
+function drawShot(n, photo, m, animate = true) {
+  const canvas = $(`#ov${n}`), svg = $(`#ovs${n}`), W = photo.width, H = photo.height;
+  if (canvas._src !== photo) { canvas.width = W; canvas.height = H; canvas.getContext('2d').drawImage(photo, 0, 0); canvas._src = photo; if (animate) replay(canvas.parentNode, 'flashin'); }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.classList.remove('go'); svg.innerHTML = '';
   if (!m?.ok) return;
-  const o = m.overlay, u = Math.max(W, H) / 800;
-  g.fillStyle = 'rgba(29,32,51,.35)'; g.fillRect(0, 0, W, H);
-  const p = o.product; const path = () => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); };
-  g.save(); path(); g.clip(); g.drawImage(photo, 0, 0); g.restore();
-  g.lineWidth = 4 * u; g.strokeStyle = '#ffb15a'; g.shadowColor = 'rgba(255,177,90,.9)'; g.shadowBlur = 16 * u; path(); g.stroke(); g.shadowBlur = 0;
-  const c = o.coin; g.save(); g.translate(c.cx, c.cy); g.rotate(c.angle * Math.PI / 180); g.strokeStyle = '#ffd27a'; g.lineWidth = 4 * u;
-  g.beginPath(); g.ellipse(0, 0, c.w / 2 + 6 * u, c.h / 2 + 6 * u, 0, 0, 2 * Math.PI); g.stroke(); g.restore();
-  label(g, '₹10 = 27 mm', c.cx, c.cy - Math.max(c.w, c.h) / 2 - 18 * u, u, '#1d2033');
+  const o = m.overlay, u = 1 / fitScale(canvas);   // one unit = one screen pixel
+  const tag = (text, x, y, cls, d) => { const fs = 11.5 * u, w = tagWidth(text, fs) + 12 * u, h = 20 * u;
+    x = clamp(x, w / 2 + 3 * u, W - w / 2 - 3 * u); y = clamp(y, h / 2 + 3 * u, H - h / 2 - 3 * u);
+    return `<g transform="translate(${f1(x)} ${f1(y)})"><g class="tag ${cls}" style="--d:${d}s"><rect x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(4 * u)}"/><text font-size="${f1(fs)}">${esc(text)}</text></g></g>`; };
+  const p = o.product; let d = `M${f1(p[0])} ${f1(p[1])}`; for (let i = 2; i < p.length; i += 2) d += `L${f1(p[i])} ${f1(p[i + 1])}`; d += 'Z';
+  let h = `<path class="dimmer" fill-rule="evenodd" d="M0 0H${W}V${H}H0Z${d}"/><path class="ol0" d="${d}" stroke-width="${f1(5 * u)}"/><path class="ol" pathLength="1" d="${d}" stroke-width="${f1(2.5 * u)}"/>`;
+  const c = o.coin, coin = COINS[$(n === 1 ? '#coinSel' : '#coinSel2')?.value] || COINS.inr10;
+  h += `<g transform="rotate(${f1(c.angle)} ${f1(c.cx)} ${f1(c.cy)})"><ellipse class="cring" cx="${f1(c.cx)}" cy="${f1(c.cy)}" rx="${f1(c.w / 2 + 4 * u)}" ry="${f1(c.h / 2 + 4 * u)}" stroke-width="${f1(2 * u)}"/></g>`;
+  h += tag(`${coin.label.replace(/ coin.*/, '')} = ${coin.mm} mm`, c.cx, c.cy - Math.max(c.w, c.h) / 2 - 20 * u, 'k', 0.35);
   // Garments: the measurements a size chart uses, drawn on the item itself (chest, length, waist...). Flat items: the box,
   // aligned with the item's own axis.
   if (o.lines && o.lines.length && m.kind !== 'flat') {
-    for (const l of o.lines) {
-      const pts = l.path ? l.path.map(toImgPt(o)) : [l.a, l.b];
-      g.strokeStyle = '#fff'; g.lineWidth = 4 * u; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 6 * u;
-      g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.shadowBlur = 0;
-      for (const [x, y] of [pts[0], pts[pts.length - 1]]) { g.fillStyle = '#ff7a5c'; g.beginPath(); g.arc(x, y, 7 * u, 0, 2 * Math.PI); g.fill(); }
+    o.lines.forEach((l, i) => {
+      const pts = (l.path ? l.path : [l.a, l.b]).slice(), dl = +(0.6 + i * 0.16).toFixed(2);
+      const ld = pts.map(([x, y], j) => `${j ? 'L' : 'M'}${f1(x)} ${f1(y)}`).join('');
+      h += `<path class="ml0" d="${ld}" stroke-width="${f1(4.5 * u)}" style="--d:${dl}s"/><path class="ml" pathLength="1" d="${ld}" stroke-width="${f1(2.2 * u)}" style="--d:${dl}s"/>`;
+      for (const [x, y] of [pts[0], pts[pts.length - 1]]) h += `<circle class="end" cx="${f1(x)}" cy="${f1(y)}" r="${f1(4 * u)}" stroke-width="${f1(1.3 * u)}" style="--d:${dl}s"/>`;
       if (l.name === 'length' && !l.path && pts[0][1] < pts[1][1]) pts.reverse();   // label from the hem end, clear of chest and span
-      const f = l.name === 'length' ? 0.28 : 0.5;
-      const mid = l.path ? pts[Math.floor(pts.length * f)] : [pts[0][0] + (pts[1][0] - pts[0][0]) * f, pts[0][1] + (pts[1][1] - pts[0][1]) * f];
-      label(g, `${t('m_' + l.name)} ${l.cm} cm`, mid[0], mid[1] - 24 * u, u, l.name === 'span' ? '#1d2033' : '#ff7a5c');
-    }
-    return;
+      const fr = l.name === 'length' ? 0.28 : 0.5;
+      const mid = l.path ? pts[Math.floor(pts.length * fr)] : [pts[0][0] + (pts[1][0] - pts[0][0]) * fr, pts[0][1] + (pts[1][1] - pts[0][1]) * fr];
+      h += tag(`${t('m_' + l.name).replace(/\s*\(.*\)/, '')} ${l.cm} cm`, mid[0], mid[1] - 15 * u, l.name === 'span' ? 'k' : '', dl + 0.25);
+    });
+  } else {
+    const r = o.box || o.rect;
+    h += `<polygon class="bx" points="${r.map(([x, y]) => `${f1(x)},${f1(y)}`).join(' ')}" stroke-width="${f1(1.6 * u)}" stroke-dasharray="${f1(6 * u)} ${f1(4 * u)}" style="--d:.6s"/>`;
+    const e01 = Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1]), e12 = Math.hypot(r[2][0] - r[1][0], r[2][1] - r[1][1]);
+    const [a, b] = e01 >= e12 ? [[r[0], r[1]], [r[1], r[2]]] : [[r[1], r[2]], [r[0], r[1]]];
+    const [Lc, Wc] = m.box_cm && o.box ? m.box_cm : [m.length_cm, m.width_cm];
+    h += tag(`${Math.max(Lc, Wc)} cm`, (a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, '', 0.75);
+    h += tag(`${Math.min(Lc, Wc)} cm`, (b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, '', 0.88);
   }
-  const r = o.box || o.rect; g.setLineDash([10 * u, 7 * u]); g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 2.5 * u; g.beginPath(); r.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke(); g.setLineDash([]);
-  const e01 = Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1]), e12 = Math.hypot(r[2][0] - r[1][0], r[2][1] - r[1][1]);
-  const [a, b] = e01 >= e12 ? [[r[0], r[1]], [r[1], r[2]]] : [[r[1], r[2]], [r[0], r[1]]];
-  const [Lc, Wc] = m.box_cm && o.box ? m.box_cm : [m.length_cm, m.width_cm];
-  label(g, `${Math.max(Lc, Wc)} cm`, (a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, u, '#ff7a5c');
-  label(g, `${Math.min(Lc, Wc)} cm`, (b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, u, '#ff7a5c');
-}
-const toImgPt = () => (p) => p;   // overlay points already come in photo pixels
-function label(g, text, x, y, u, bg) {
-  g.font = `700 ${Math.round(19 * u)}px JetBrains Mono, monospace`; const w = g.measureText(text).width + 18 * u, h = 32 * u;
-  x = Math.min(Math.max(x, w / 2 + 4), g.canvas.width - w / 2 - 4); y = Math.min(Math.max(y, h / 2 + 4), g.canvas.height - h / 2 - 4);
-  g.fillStyle = bg; g.beginPath(); g.roundRect ? g.roundRect(x - w / 2, y - h / 2, w, h, 10 * u) : g.rect(x - w / 2, y - h / 2, w, h); g.fill();
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + u);
+  svg.innerHTML = h; if (animate) replay(svg);
 }
 const rgbCss = (m) => `rgb(${m.colour_rgb.join(',')})`;
 function measureChips(m) {
@@ -146,24 +157,29 @@ function measureChips(m) {
   const [L, W] = m.box_cm || [m.length_cm, m.width_cm];
   return [['ruler', `${Math.max(L, W)} × ${Math.min(L, W)}`, 'cm']];
 }
+// The readout: one cell per measurement, then the colour and how sure we are.
 function chipsFor(m) {
-  const fam = colourFamily(m.colour_lab);
-  const items = [
-    ...measureChips(m),
-    [null, getLang() === 'hi' ? COLOUR_HI[fam] : fam, 'colour', rgbCss(m)],
-    ['check', `±${m.err_pct}%`, `${m.tilt_deg}° tilt fixed`],
-  ];
-  return items.map(([ic, b, s, sw]) => `<div class="mchip">${sw ? `<span class="swatch" style="background:${sw}"></span>` : icon(ic)}<div><b>${esc(b)}</b><small>${esc(s)}</small></div></div>`).join('');
+  const fam = colourFamily(m.colour_lab), cells = measureChips(m);
+  const cell = ([, v, l], i) => { const inch = l.includes('"'), lab = inch ? t('size') : (l.replace(/ ?cm$/, '').replace(/\s*\(.*\)/, '') || t('measured'));
+    return `<div class="cell" style="--d:${(i * 0.07).toFixed(2)}s"><span class="lbl">${esc(lab)}</span><b>${esc(v)}</b><small>${inch ? esc(l.split(' ')[0]) : 'cm'}</small></div>`; };
+  return cells.map(cell).join('') + `<div class="foot"><span class="swatch" style="background:${rgbCss(m)}"></span><span>${esc(getLang() === 'hi' ? COLOUR_HI[fam] : fam)}</span><span>·</span><span>${m.tilt_deg}° ${esc(t('tiltfixed'))}</span><span class="ok">±${m.err_pct}%</span></div>`;
+}
+function showChips(el, m, animate = true, footOnly = false) {
+  el.style.setProperty('--n', measureChips(m).length); el.innerHTML = chipsFor(m);
+  if (footOnly) $$('.cell', el).forEach((c) => c.remove());   // buyer side: the comparison rows already carry the numbers
+  if (animate) { replay(el); $$('.cell b', el).forEach((b) => countUp(b)); }
 }
 
 // ---------------- SELL: state + steps ----------------
 const S = { kind: null, step: 1, photo: null, m: null, hash: null, claims: null, peel: null, v: null, listing: null, receipt: null, t: {} };
 
+let booted = false;
 function openStep(n, speak = true) {
-  S.step = n;
-  $$('#view-sell .step').forEach((st) => { const k = +st.dataset.s; st.classList.toggle('open', k === n); st.classList.toggle('locked', k > maxStep()); });
-  $$('#dots li').forEach((d) => { const k = +d.dataset.s; d.classList.toggle('on', k === n); d.classList.toggle('ok', k < maxStep() && k !== n); });
-  $(`#st${n}`).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  const prev = S.step; S.step = n;
+  $$('#view-sell .step').forEach((st) => { const on = +st.dataset.s === n, was = st.classList.contains('open'); st.classList.toggle('open', on);
+    if (on && !was && booted) { st.classList.toggle('back', n < prev); replay(st, 'enter'); } });
+  markDone();
+  if (booted) { const y = $('#dots').getBoundingClientRect().top; if (y < 56 || y > innerHeight * 0.45) window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
   if (speak) say(t(`s${n}say`));
 }
 // Warm the on-device AI while the seller talks, unless the phone asked to save data or is on 2G/3G.
@@ -174,23 +190,26 @@ function prefetchAI() {
   if (peelState.status === 'idle' && parseClaims($('#said').value || '').material) { const t0 = now(); loadPeel().then(() => { S.t.aiLoad = Math.round(now() - t0); }).catch(() => {}); }
 }
 function maxStep() { return !S.m?.ok ? 1 : !S.v ? 2 : !S.v.block ? 4 : 3; }
+// The tape: where the coin sits, which stations are done, which are still locked.
 function markDone() {
-  const mx = maxStep();
-  $$('#view-sell .step').forEach((st) => { const k = +st.dataset.s; st.classList.toggle('ok', k < mx || (k === 4 && !!S.receipt)); st.classList.toggle('locked', k > mx); });
-  $$('#dots li').forEach((d) => { const k = +d.dataset.s; d.classList.toggle('ok', (k < mx || (k === 4 && !!S.receipt)) && k !== S.step); });
+  const mx = maxStep(), rail = $('#dots'); rail.style.setProperty('--i', S.step - 1);
+  $$('li', rail).forEach((d) => { const k = +d.dataset.s; d.classList.toggle('on', k === S.step); d.classList.toggle('ok', k < mx || (k === 4 && !!S.receipt)); d.classList.toggle('locked', k > mx);
+    const b = d.firstElementChild; b.setAttribute('aria-current', k === S.step ? 'step' : 'false'); b.setAttribute('aria-disabled', k > mx); });
 }
 
 function initSell() {
   const coinSel = $('#coinSel');
   for (const [k, c] of Object.entries(COINS)) coinSel.append(new Option(`${c.label} · ${c.mm} mm`, k));
   const coinSel2 = $('#coinSel2'); if (coinSel2) for (const [k, c] of Object.entries(COINS)) coinSel2.append(new Option(`${c.label} · ${c.mm} mm`, k));
-  $('#photoIn').addEventListener('change', (e) => { if (e.target.files[0]) { S.sampleSay = null; runMeasure(e.target.files[0]); } });
-  coinSel.addEventListener('change', () => S.photo && runMeasure(null));
+  $('#photoIn').addEventListener('change', (e) => { if (e.target.files[0]) { S.sampleSay = null; runMeasure(e.target.files[0]); } e.target.value = ''; });
+  coinSel.addEventListener('change', () => S.photo && runMeasure(null, S.gravity));
   $('#samples').innerHTML = SAMPLES.map((s, i) => `<button type="button" data-i="${i}"><img src="${s.file.replace('samples/demo/', 'samples/demo/thumbs/')}" alt="" loading="lazy"><span class="play"></span>${s.label}</button>`).join('');
   $$('#samples button').forEach((b) => (b.onclick = () => { const s = SAMPLES[+b.dataset.i]; S.sampleSay = typeof s.say === 'string' ? s.say : (s.say[getLang()] || s.say.en); runMeasure(s.file); }));
   $('#next1').onclick = () => { openStep(2); prefetchAI(); };
-  $$('#view-sell .head').forEach((h) => (h.onclick = (e) => { const n = +h.closest('.step').dataset.s; if (e.target.closest('.say')) { say(t(`s${n}say`), true); return; } if (n <= maxStep()) openStep(n, false); }));
-  $('#said').addEventListener('input', () => { $('#peelBtn').disabled = !S.m?.ok; prefetchAI(); });
+  $$('#dots button').forEach((b) => (b.onclick = () => { const n = +b.parentNode.dataset.s; if (n <= maxStep()) openStep(n, false); }));
+  $$('#view-sell .say').forEach((b) => (b.onclick = () => say(t(b.dataset.say), true)));
+  // A changed sentence is a new set of claims: the old check and the old proof no longer stand.
+  $('#said').addEventListener('input', () => { stale(); $('#peelBtn').disabled = !S.m?.ok; renderTokens(); prefetchAI(); });
   $('#peelBtn').onclick = runPeel;
   $('#fixAll').onclick = () => { S.claims = applyFixes(S.claims, S.v.flags); reverify(true); };
   $('#next3').onclick = () => openStep(4);
@@ -198,10 +217,24 @@ function initSell() {
   try { $('#apiKey').value = localStorage.getItem('cp_key') || ''; } catch (_) { /* storage off */ }
   renderSayings(); initMic(); initCamera(); ledger();
 }
+function stale() { if (!S.v && !S.receipt) return; S.v = null; S.receipt = null; S.listing = null; $('#peelOut').hidden = true; markDone(); ledger(); }
+// The five things a listing needs light up as the sentence mentions them (same parser the check uses).
+function renderTokens() {
+  const c = parseClaims($('#said').value || '');
+  const items = [['c_what', c.category], ['c_fabric', c.material && `${c.material_pure ? 'pure ' : ''}${c.material}`], ['c_size', c.size || (c.dims_cm && `${c.dims_cm[0]} cm`)], ['c_colour', c.colour], ['c_price', c.price && `₹${c.price}`]];
+  const el = $('#tokens'), old = [...el.children].map((x) => x.dataset.v || '');
+  el.innerHTML = items.map(([k, v]) => `<span data-v="${esc(v || '')}" class="${v ? 'hit' : ''}">${esc(t(k))}${v ? ` <b>${esc(v)}</b>` : ''}</span>`).join('');
+  [...el.children].forEach((x, i) => { if (old.length && old[i] === x.dataset.v) x.style.animation = 'none'; });
+}
+function newListing() {
+  measTok++; Object.assign(S, { kind: null, photo: null, img: null, imgFull: null, m: null, hash: null, claims: null, peel: null, v: null, listing: null, receipt: null, sampleSay: null, coinHint: null, cropUrl: null });
+  $('#st1').classList.remove('has-photo'); $('#stage1').hidden = true; $('#said').value = ''; $('#peelBtn').disabled = true; $('#peelOut').hidden = true; $('#listingOut').innerHTML = '';
+  renderSayings(); renderTokens(); openStep(1); ledger();
+}
 function renderSayings() {
   const list = S.sampleSay ? [S.sampleSay, ...SAYINGS[getLang()].filter((x) => x !== S.sampleSay)] : SAYINGS[getLang()];
   $('#sayings').innerHTML = list.slice(0, 3).map((s, i) => `<button type="button" data-i="${i}">${icon('play')}<span>${esc(s)}</span></button>`).join('');
-  $$('#sayings button').forEach((b) => (b.onclick = () => { $('#said').value = list[+b.dataset.i]; $('#peelBtn').disabled = !S.m?.ok; prefetchAI(); }));
+  $$('#sayings button').forEach((b) => (b.onclick = () => { $('#said').value = list[+b.dataset.i]; stale(); $('#peelBtn').disabled = !S.m?.ok; renderTokens(); prefetchAI(); }));
 }
 
 // What is it? The outline guesses, the seller can say. Real flat-lay photos showed why: shorts with the legs touching
@@ -209,27 +242,47 @@ function renderSayings() {
 const KINDS = [['', 'k_auto'], ['top', 'k_top'], ['bottom', 'k_bottom'], ['bent', 'k_socks'], ['flat', 'k_flat']];
 function renderKinds() {
   const el = $('#kinds'); el.hidden = false;
-  el.innerHTML = KINDS.map(([k, l]) => `<button type="button" data-k="${k}" class="${(S.kind || '') === k ? 'on' : ''}">${t(l)}${!S.kind && k && S.m?.kind === k ? ' ✓' : ''}</button>`).join('');
+  el.innerHTML = `<span class="lbl">${esc(t('whatis'))}</span>` + KINDS.map(([k, l]) => `<button type="button" data-k="${k}" class="${(S.kind || '') === k ? 'on' : ''}" aria-pressed="${(S.kind || '') === k}">${t(l)}${!S.kind && k && S.m?.kind === k ? ' ✓' : ''}</button>`).join('');
   $$('#kinds button').forEach((b) => (b.onclick = () => { S.kind = b.dataset.k || null; runMeasure(null, S.gravity); }));
 }
+// Let the browser paint (the photo and the scan line) before the measurement takes the main thread. The scan line is a
+// transform animation, so it keeps moving on the compositor while OpenCV works.
+const paintTick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 40)));
+let measTok = 0;
 async function runMeasure(src, gravity = null) {
-  $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = `<div class="mchip"><div><b>…</b><small>measuring</small></div></div>`;
-  if (src) { const ph = await loadPhoto(src); S.photo = ph.canvas; S.img = ph.imageData; S.imgFull = ph.full; S.coinHint = null; S.hash = ph.hash; S.receipt = null; S.v = null; S.gravity = gravity || await sampleSensor(src); }
-  const { cv } = await getCv();
-  const im = S.imgFull || S.img, k = im.width / S.img.width;
-  S.m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.kind ? { kind: S.kind } : {}), ...(S.gravity ? { gravity: S.gravity } : {}), ...(S.coinHint ? { coinHint: { x: S.coinHint.x * k, y: S.coinHint.y * k } } : {}) });
-  drawOverlay($('#ov1'), S.photo, S.m);
+  const tok = ++measTok, shot = $('#shot1');
+  if (src) {
+    let ph; try { ph = await loadPhoto(src); } catch (e) { console.warn('photo not readable', e); if (tok === measTok) { toast(t('badphoto')); cue('bad'); } return; }
+    const g = gravity || await sampleSensor(src); if (tok !== measTok) return;
+    S.photo = ph.canvas; S.img = ph.imageData; S.imgFull = ph.full; S.coinHint = null; S.hash = ph.hash; S.gravity = g; S.kind = null; S.cropUrl = null;
+  }
+  if (!S.photo) return;
+  // a new measurement makes the old check and the old proof stale
+  S.v = null; S.receipt = null; S.listing = null; S.m = null; $('#peelOut').hidden = true;
+  $('#st1').classList.add('has-photo'); $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = ''; $('#kinds').hidden = true;
+  $('#next1').disabled = true; $('#peelBtn').disabled = true; $('#ov1').classList.remove('tapcoin');
+  drawShot(1, S.photo, null); shot.classList.add('busy'); markDone();
+  if (src && booted) { const y = $('#dots').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
+  let m;
+  try {
+    const { cv } = await getCv(); await paintTick(); if (tok !== measTok) return;
+    const im = S.imgFull || S.img, k = im.width / S.img.width;
+    m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.kind ? { kind: S.kind } : {}), ...(S.gravity ? { gravity: S.gravity } : {}), ...(S.coinHint ? { coinHint: { x: S.coinHint.x * k, y: S.coinHint.y * k } } : {}) });
+  } catch (e) { console.warn('measure failed', e); m = { ok: false, gate: 'error', reason: 'This photo could not be measured. Lay the item flat with the coin beside it and try again.' }; }
+  if (tok !== measTok) return;
+  S.m = m; shot.classList.remove('busy');
+  drawShot(1, S.photo, S.m);
   const ov = $('#ov1'); ov.classList.toggle('tapcoin', !S.m.ok && /coin_missing|busy_background/.test(S.m.gate));
   if (!S.m.ok) {
     const tap = ov.classList.contains('tapcoin');
-    $('#mChips').innerHTML = ''; $('#gate1').innerHTML = verdictHTML('bad', tap ? t('tapcoin') : t('retake'), esc(S.m.reason)); cue('bad'); say((tap ? t('tapcoin') : t('retake')) + '. ' + S.m.reason);
-    $('#next1').disabled = true; $('#peelBtn').disabled = true; openStep(1, false); markDone(); ledger(); return;
+    $('#gate1').innerHTML = verdictHTML('bad', tap ? t('tapcoin') : t('retake'), esc(S.m.reason)); cue('bad'); say((tap ? t('tapcoin') : t('retake')) + '. ' + S.m.reason);
+    if (S.step !== 1) openStep(1, false); markDone(); ledger(); return;
   }
-  $('#mChips').innerHTML = chipsFor(S.m); cue('ok'); renderKinds();
+  showChips($('#mChips'), S.m); cue('ok'); renderKinds();
   S.t.measure = S.m.ms; $('#next1').disabled = false; $('#peelBtn').disabled = false;
-  if (S.sampleSay) { renderSayings(); if (src) $('#said').value = S.sampleSay; }
+  if (S.sampleSay) { renderSayings(); if (src) { $('#said').value = S.sampleSay; renderTokens(); } }
   markDone(); ledger();
-  say(`${t('measured')}: ` + measureChips(S.m).map(([, v, l]) => `${l.replace(' cm', '')} ${v} cm`).join(', '));
+  say(`${t('measured')}: ` + measureChips(S.m).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', '));
 }
 
 const WEAR = new Set(['kurta', 'tshirt', 'shirt', 'dress', 'top', 'saree', 'scarf', 'bag', 'wallet', 'trousers']);
@@ -237,7 +290,8 @@ async function runPeel() {
   if (!S.m?.ok) return;
   if (!$('#said').value.trim() && S.sampleSay) $('#said').value = S.sampleSay;
   S.claims = parseClaims($('#said').value);
-  openStep(3, false); $('#peelBtn').disabled = true; $('#peelProg').hidden = false; $('#peelOut').hidden = true;
+  openStep(3, false); $('#peelBtn').disabled = true; $('#peelProg').hidden = false; $('#peelOut').hidden = true; $('#peelStatus').textContent = '…'; $('#peelProg i').style.setProperty('--p', 0.04);
+  const m0 = S.m; await paintTick();
   let aiOk = true, tiny = null;
   // 1 · Tiny garment model (a few MB, ~30 ms, runs in the OpenCV we already loaded).
   try { const { cv } = await getCv(); await loadTiny(cv); tiny = classifyTiny(cv, cropMasked(S.photo, S.m)); } catch (_) { tiny = null; }
@@ -251,10 +305,10 @@ async function runPeel() {
     if (peelState.status !== 'ready') {
       $('#peelStatus').textContent = 'AI loading once · ~90 MB · then offline';
       const t0 = now();
-      await Promise.race([loadPeel((p) => { $('#peelProg i').style.width = Math.round(p * 100) + '%'; }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 45000))]);
+      await Promise.race([loadPeel((p) => { $('#peelProg i').style.setProperty('--p', Math.max(0.04, p)); }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 45000))]);
       S.t.aiLoad = Math.round(now() - t0);
     }
-    $('#peelStatus').textContent = '…'; $('#peelProg i').style.width = '100%';
+    $('#peelStatus').textContent = 'Checking the photo…'; $('#peelProg i').style.setProperty('--p', 1);
     const whole = await peel(cropCanvas(S.photo, S.m, 'whole'));
     const patch = await peel(cropCanvas(S.photo, S.m, 'patch'));
     const cat = tiny && tiny.score >= 0.6 ? tiny : whole.category;
@@ -264,7 +318,9 @@ async function runPeel() {
     if (tiny) S.peel = { category: tiny, pattern: { label: null, score: 0, top: [] }, material: { label: null, score: 0, top: [] }, ms: tiny.ms, engine: 'tiny' };
     else { aiOk = false; S.peel = { category: { label: S.claims.category || 'item', score: 0, top: [] }, pattern: { label: 'solid', score: 0, top: [] }, material: { label: null, score: 0, top: [] }, ms: 0, engine: 'unavailable' }; }
   }
-  $('#peelProg').hidden = true; $('#peelBtn').disabled = false; $('#peelOut').hidden = false;
+  $('#peelProg').hidden = true; $('#peelBtn').disabled = !S.m?.ok;
+  if (S.m !== m0 || !S.m?.ok) return;   // the photo was changed while the AI was loading
+  $('#peelOut').hidden = false;
   S.t.peel = S.peel.ms;
   const catTxt = S.peel.category.label === 'other' ? 'not clothing' : S.peel.category.label;
   const parts = S.peel.category.score ? [`${catTxt} ${pc(S.peel.category.score)}`] : [`${catTxt} (not a garment: category taken as said)`]; if (S.peel.material.label) parts.push(`${S.peel.material.label}-look ${pc(S.peel.material.score)}`); if (S.peel.pattern.label) parts.push(S.peel.pattern.label);
@@ -275,75 +331,96 @@ async function runPeel() {
 const pc = (x) => `${Math.round(x * 100)}%`;
 
 function reverify(announce) {
+  const before = new Set((S.v?.flags || []).map((f) => f.id));
+  S.receipt = null;   // the proof signs the listing: changed claims need a new one
   S.v = verify({ claims: S.claims, m: S.m, peel: S.peel });
   S.listing = buildListing({ claims: S.claims, m: S.m, v: S.v, peel: S.peel });
-  renderAll();
+  renderClaims(before.size ? before : null, announce); renderListing();
   if (announce) {
     const lv = S.v.block ? 'bad' : S.v.flags.some((f) => f.sev >= 2) ? 'warn' : 'ok'; cue(lv);
     say(lv === 'ok' ? t('ok') : lv === 'warn' ? t('warn') : t('bad'));
-    if (lv === 'ok' && S.step === 3) setTimeout(() => openStep(4), 900);
+    if (lv === 'ok') { const v = S.v; setTimeout(() => { if (S.v === v && S.step === 3 && !$('#view-sell').hidden) openStep(4); }, 1100); }
   }
   markDone(); ledger();
 }
-function renderAll() { renderClaims(); renderListing(); }
+function renderAll() { renderClaims(null, false); renderListing(); }
 
-function renderClaims() {
+// before: flag ids of the last check (rows whose flag just went away flash green). first: play the entrance.
+function renderClaims(before, first) {
   const v = S.v, c = S.claims, m = S.m;
   const lv = v.block ? 'bad' : v.flags.some((f) => f.sev >= 2) ? 'warn' : 'ok';
-  $('#verdict3').innerHTML = verdictHTML(lv, lv === 'ok' ? t('ok') : lv === 'warn' ? t('warn') : t('bad'), `Return-Risk ${v.score}/100 · ${v.level}`);
-  $('#meter .needle').style.left = `calc(${v.score}% - 3px)`;
+  const nBad = v.flags.filter((f) => f.sev >= 2).length;
+  $('#verdict3').innerHTML = verdictHTML(lv, lv === 'ok' ? t('ok') : lv === 'warn' ? t('warn') : t('bad'), nBad ? `${nBad} claim${nBad > 1 ? 's' : ''} ${nBad > 1 ? 'do' : 'does'} not match the photo` : 'Every claim matches the photo');
+  if (!first) $('#verdict3 .verdict').classList.remove('stampin');
+  const meter = $('#meter'); meter.dataset.lv = v.level; $('#meter .needle').style.setProperty('--p', `${v.score}%`);
+  $('#riskNum').textContent = v.score; $('#riskLvl').textContent = v.level; if (first) countUp($('#riskNum'), 800);
   const flagBy = Object.fromEntries(v.flags.map((f) => [f.id, f]));
   const rows = [];
-  const row = (ic, said, found, f, swatch) => rows.push({ ic, said, found, f, swatch });
-  row('item', c.category || '—', S.peel?.category.score ? `AI: ${S.peel.category.label} ${pc(S.peel.category.score)}` : '', flagBy.category || flagBy.category_missing);
-  if (c.material || flagBy.material_missing) row('fabric', `${c.material_pure ? 'pure ' : ''}${c.material || '—'}`, `${S.peel.material.label ? `AI: ${S.peel.material.label}-look · ` : ''}${Math.round((m.sheen || 0) * 100)}% shine`, flagBy.material || flagBy.purity || flagBy.material_missing);
-  if (c.size || v.sizeFit) row('shirt', `size ${c.size || '—'}`, v.isGarment ? `${m.body_width_cm} cm chest → ${v.sizeFit.size}` : `${m.length_cm} × ${m.width_cm} cm`, flagBy.size || flagBy.size_missing || flagBy.size_label);
-  if (c.dims_cm) row('ruler', `${c.dims_cm.join(' × ')} cm`, `${m.length_cm} × ${m.width_cm} cm`, flagBy.dim0 || flagBy.dim1);
-  row('palette', c.colour || '—', `${v.colour}`, flagBy.colour, rgbCss(m));
-  row('rupee', c.price ? `₹${c.price}` : '—', '', flagBy.price);
-  for (const f of v.flags.filter((x) => x.id.startsWith('m_'))) row('photo', t('photocheck'), `${m.tilt_deg}° · ${m.correction || 'coin'}`, f);
+  const row = (ic, said, found, f, swatch, ids) => rows.push({ ic, said, found, f, swatch, ids });
+  row('item', c.category || '—', S.peel?.category.score ? `AI: ${S.peel.category.label} ${pc(S.peel.category.score)}` : '', flagBy.category || flagBy.category_missing, null, ['category', 'category_missing']);
+  if (c.material || flagBy.material_missing) row('fabric', `${c.material_pure ? 'pure ' : ''}${c.material || '—'}`, `${S.peel.material.label ? `AI: ${S.peel.material.label}-look · ` : ''}${Math.round((m.sheen || 0) * 100)}% shine`, flagBy.material || flagBy.purity || flagBy.material_missing, null, ['material', 'purity', 'material_missing']);
+  if (c.size || v.sizeFit) row('shirt', `size ${c.size || '—'}`, v.isGarment ? `${m.body_width_cm} cm chest → ${v.sizeFit.size}` : `${m.length_cm} × ${m.width_cm} cm`, flagBy.size || flagBy.size_missing || flagBy.size_label, null, ['size', 'size_missing', 'size_label']);
+  if (c.dims_cm) row('ruler', `${c.dims_cm.join(' × ')} cm`, `${m.length_cm} × ${m.width_cm} cm`, flagBy.dim0 || flagBy.dim1, null, ['dim0', 'dim1']);
+  row('palette', c.colour || '—', `${v.colour}`, flagBy.colour, rgbCss(m), ['colour']);
+  row('rupee', c.price ? `₹${c.price}` : '—', '', flagBy.price, null, ['price']);
+  for (const f of v.flags.filter((x) => x.id.startsWith('m_'))) row('photo', t('photocheck'), `${m.tilt_deg}° · ${m.correction || 'coin'}`, f, null, []);
   $('#claimRows').innerHTML = rows.map((r, i) => {
     const s = r.f ? `s${r.f.sev}` : 'ok', glyph = r.f ? (r.f.sev >= 3 ? '✕' : '!') : '✓';
-    return `<li class="${s}"><span class="ci">${r.swatch ? `<span class="swatch" style="background:${r.swatch};width:34px;height:34px"></span>` : icon(r.ic)}</span>
-      <div><div class="cs">${r.f && r.f.sev >= 2 ? `<s>${esc(r.said)}</s>` : esc(r.said)}</div><div class="cf">${esc(r.found)}</div>${r.f ? `<div class="cw">${esc(r.f.why)}</div>` : ''}</div>
-      <div class="st"><span class="dot ${s}">${glyph}</span>${r.f?.fix ? `<button class="fix" type="button" data-i="${i}" aria-label="Fix">${icon('wand')}</button>` : ''}</div></li>`;
+    const fixed = !r.f && before && r.ids.some((id) => before.has(id));
+    return `<li class="${s}${fixed ? ' flash' : ''}" style="--d:${(0.12 + i * 0.07).toFixed(2)}s"><span class="ci">${r.swatch ? `<span class="swatch" style="background:${r.swatch}"></span>` : icon(r.ic)}</span>
+      <div><div class="cs">${r.f && r.f.sev >= 2 ? `<s>${esc(r.said)}</s>` : esc(r.said)}</div>${r.found ? `<div class="cf">${esc(r.found)}</div>` : ''}${r.f ? `<div class="cw">${esc(r.f.why)}</div>` : ''}</div>
+      <div class="st"><span class="dot ${s}">${glyph}</span>${r.f?.fix ? `<button class="fix" type="button" data-i="${i}">${icon('wand')}${esc(t('fix'))}</button>` : ''}</div></li>`;
   }).join('');
+  $('#claimRows').classList.toggle('go', !!first && !before);
   $$('#claimRows .fix').forEach((b) => (b.onclick = () => { S.claims = applyFixes(S.claims, [rows[+b.dataset.i].f]); reverify(true); }));
-  $('#fixAll').disabled = !v.flags.some((f) => f.fix);
+  $('#fixAll').disabled = !v.flags.some((f) => f.fix); $('#fixAll').hidden = !v.flags.some((f) => f.fix);
   $('#next3').disabled = v.block;
 }
 
-function renderListing() {
-  const L = S.listing, m = S.m, v = S.v;
-  const crop = cropCanvas(S.photo, m, 'whole', 900).toDataURL('image/jpeg', 0.85);
+function renderListing(fresh = false) {
+  const L = S.listing, m = S.m, v = S.v, R = S.receipt;
+  S.cropUrl = S.cropUrl || cropCanvas(S.photo, m, 'whole', 900).toDataURL('image/jpeg', 0.85);
   const facts = [
     ['ruler', v.isGarment ? `<b>${m.body_width_cm}</b> cm chest · <b>${m.garment_length_cm}</b> cm long` : `<b>${m.length_cm} × ${m.width_cm}</b> cm`],
-    [null, `${L.colour || ''}`, rgbCss(m)],
+    [null, esc(L.colour || ''), rgbCss(m)],
     ...(L.material ? [['fabric', esc(L.material)]] : []),
   ];
   const sizes = L.sizeChart ? `<div class="sizes">${L.sizeChart.map((s) => `<span class="${s.you ? 'you' : ''}">${s.size}<small>${s.flat_cm}</small></span>`).join('')}</div>` : '';
-  $('#listingOut').innerHTML = `<div class="pcard"><div class="pimg"><img src="${crop}" alt="">${S.receipt ? `<div class="stamp"><div>MEASURED<b>${S.receipt.code}</b>${esc(COINS[$('#coinSel').value].label.replace(/ \(.*\)/, '').toUpperCase())}</div></div>` : ''}</div>
-    <div class="pbody"><h3>${esc(L.titleEn)}</h3>${getLang() === 'hi' ? `<div class="hi">${esc(L.titleHi)}</div>` : ''}<div class="price">${L.price ? '₹' + L.price : ''}</div>
-    <div class="facts">${facts.map(([ic, txt, sw]) => `<div class="fact">${sw ? `<span class="swatch" style="background:${sw}"></span>` : icon(ic)}<span>${txt}</span></div>`).join('')}</div>${sizes}
-    ${S.receipt ? `<div class="proof"><div class="qr" id="qr"></div><div><div class="muted small">PROOF OF MEASURE</div><div class="code">${S.receipt.code}</div><div class="small"><a href="${productLink()}" target="_blank" rel="noopener">Buyer page ↗</a></div></div></div>` : ''}
-    <div class="listing-actions"><button class="btn sun xl" id="pubBtn" type="button" ${v.block ? 'disabled' : ''}>${icon('seal')}<span>${S.receipt ? '✓' : t('publish')}</span></button><button class="btn" id="csvBtn" type="button">CSV</button><button class="btn" id="jsonBtn" type="button">JSON</button></div></div></div>`;
-  if (S.receipt) qrInto($('#qr'), productLink());
-  $('#pubBtn').onclick = publish;
-  $('#csvBtn').onclick = () => download('coinpeel_listing.csv', toCSV(L, S.receipt), 'text/csv');
-  $('#jsonBtn').onclick = () => download('coinpeel_listing.json', JSON.stringify({ listing: L, measurement: { ...m, overlay: undefined }, claims: S.claims, peel: S.peel, receipt: S.receipt }, null, 2), 'application/json');
+  const coinName = esc(COINS[$('#coinSel').value].label.replace(/ \(.*\)/, '').toUpperCase());
+  $('#listingOut').innerHTML = `<div class="pcard"><div class="pimg"><img src="${S.cropUrl}" alt="">${R ? `<div class="stamp${fresh ? ' thunk' : ''}"><div>MEASURED<b>${esc(R.code)}</b>${coinName}</div></div>` : ''}</div>
+    <div class="pbody"><h3>${esc(L.titleEn)}</h3>${getLang() === 'hi' ? `<div class="hi">${esc(L.titleHi)}</div>` : ''}${L.price ? `<div class="price">₹${esc(L.price)}</div>` : ''}
+    <div class="facts">${facts.map(([ic, txt, sw]) => `<div class="fact">${sw ? `<span class="swatch" style="background:${sw}"></span>` : icon(ic)}<span>${txt}</span></div>`).join('')}</div>${sizes}</div></div>
+    ${R ? `<div class="proof${fresh ? ' unroll' : ''}"><div class="qr" id="qr"></div><div class="pt"><span class="lbl">Proof of Measure</span><div class="code">${esc(R.code)}</div><a href="${productLink()}" target="_blank" rel="noopener">Buyer page ↗</a></div></div>` : ''}
+    <div class="listing-actions">${R ? `<button class="btn primary xl" id="shareBtn" type="button">${icon('send')}<span>${esc(t('share'))}</span></button>`
+      : `<button class="btn sun xl" id="pubBtn" type="button" ${v.block ? 'disabled' : ''}>${icon('seal')}<span>${esc(t('pub'))}</span></button>`}<button class="btn" id="csvBtn" type="button">${icon('down')}CSV</button><button class="btn" id="jsonBtn" type="button">${icon('down')}JSON</button></div>
+    ${R ? `<div class="after-pub"><button class="btn link" id="newBtn" type="button">${esc(t('newl'))}</button></div>` : ''}`;
+  if (R) { qrInto($('#qr'), productLink()); $('#shareBtn').onclick = shareProof; $('#newBtn').onclick = newListing; } else $('#pubBtn').onclick = publish;
+  $('#csvBtn').onclick = () => download('coinpeel_listing.csv', toCSV(L, R), 'text/csv');
+  $('#jsonBtn').onclick = () => download('coinpeel_listing.json', JSON.stringify({ listing: L, measurement: { ...m, overlay: undefined }, claims: S.claims, peel: S.peel, receipt: R }, null, 2), 'application/json');
 }
 const productLink = () => `${location.origin}${location.pathname}#p-${encodeReceipt(S.receipt)}`;
+let publishing = false;
 async function publish() {
-  if (S.receipt) return;
-  S.receipt = await makeReceipt({ m: S.m, listing: S.listing, photoHash: S.hash, coinLabel: COINS[$('#coinSel').value].label });
-  try { localStorage.setItem('cp_last', encodeReceipt(S.receipt)); } catch (_) { /* fine */ }
-  renderListing(); markDone(); cue('ok'); say(t('s4say')); toast(`✓ ${S.receipt.code}`); ledger();
+  if (S.receipt || publishing || !S.v || S.v.block) return; publishing = true;
+  try {
+    const v = S.v, r = await makeReceipt({ m: S.m, listing: S.listing, photoHash: S.hash, coinLabel: COINS[$('#coinSel').value].label });
+    if (S.v !== v) return;   // the claims changed while the proof was being signed
+    S.receipt = r;
+    try { localStorage.setItem('cp_last', encodeReceipt(S.receipt)); } catch (_) { /* fine */ }
+    renderListing(true); markDone(); cue('ok'); say(t('s4say')); ledger();
+  } finally { publishing = false; }
+}
+// Hand the buyer page (with the proof inside the link) to WhatsApp or any other app; copy the link where sharing is missing.
+async function shareProof() {
+  const url = productLink(), title = S.listing.titleEn;
+  if (navigator.share) { try { await navigator.share({ title, text: `${title} · Proof of Measure ${S.receipt.code}`, url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast(`✓ ${t('copied')}`); } catch (_) { toast(S.receipt.code); }
 }
 function qrInto(node, text) {
   if (!window.qrcode) return;
   const q = window.qrcode(0, 'L'); q.addData(text); q.make(); node.innerHTML = q.createSvgTag({ cellSize: 3, margin: 1, scalable: true });
 }
-function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.append(a); a.click(); a.remove(); }
+function download(name, text, type) { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([text], { type })); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
 
 async function runCloud() {
   const key = $('#apiKey').value.trim(); if (!key) { toast('Add your API key first'); return; }
@@ -365,8 +442,8 @@ function initMic() {
     speechSynthesis?.cancel();
     rec = new SR(); rec.lang = LANGS[getLang()].speech; rec.interimResults = true; rec.continuous = false;
     b.setAttribute('aria-pressed', 'true'); $('#micLbl').textContent = t('listening');
-    rec.onresult = (e) => { let s = ''; for (const r of e.results) s += r[0].transcript; $('#said').value = s; $('#peelBtn').disabled = !S.m?.ok; };
-    rec.onend = () => { rec = null; b.setAttribute('aria-pressed', 'false'); $('#micLbl').textContent = t('speak'); if ($('#said').value.trim() && S.m?.ok) runPeel(); };
+    rec.onresult = (e) => { let s = ''; for (const r of e.results) s += r[0].transcript; $('#said').value = s; stale(); $('#peelBtn').disabled = !S.m?.ok; renderTokens(); };
+    rec.onend = () => { rec = null; b.setAttribute('aria-pressed', 'false'); $('#micLbl').textContent = t('speak'); if ($('#said').value.trim() && S.m?.ok && S.step === 2 && !$('#view-sell').hidden) runPeel(); };
     rec.onerror = (e) => toast('Mic: ' + e.error);
     rec.start();
   };
@@ -378,7 +455,8 @@ function initCamera() {
   // "Tap the coin": when the coin was not found, a tap on the photo tells the measurement where to look.
   $('#ov1').addEventListener('click', (e) => {
     const c = e.currentTarget; if (!c.classList.contains('tapcoin') || !S.img) return;
-    const r = c.getBoundingClientRect(); S.coinHint = { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height };
+    const r = c.getBoundingClientRect(), k = Math.min(r.width / c.width, r.height / c.height);
+    S.coinHint = { x: clamp((e.clientX - r.left - (r.width - c.width * k) / 2) / k, 0, c.width), y: clamp((e.clientY - r.top - (r.height - c.height * k) / 2) / k, 0, c.height) };
     runMeasure(null, S.gravity);
   });
   $('#camBtn').onclick = () => openCamera((blob, g) => runMeasure(blob, g), 'camBtn');
@@ -416,9 +494,9 @@ async function shoot() {
   let blob = null;
   try { const tr = stream?.getVideoTracks()[0]; if (tr && 'ImageCapture' in window) { const ic = new ImageCapture(tr); const caps = await ic.getPhotoCapabilities().catch(() => null);
     blob = await ic.takePhoto(caps?.imageWidth?.max ? { imageWidth: caps.imageWidth.max, imageHeight: caps.imageHeight.max } : {}); } } catch (e) { console.warn('still photo unavailable, using the video frame', e); blob = null; }
-  if (!blob) { const v = $('#camV'); const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+  if (!blob) { const v = $('#camV'); if (!v.videoWidth) { shooting = false; return; } const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
     blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); }
-  const cb = camTarget; closeCamera(); shooting = false; cb?.(blob, g);
+  const cb = camTarget; closeCamera(); shooting = false; if (blob) cb?.(blob, g);
 }
 // Live viewfinder (level bubble, auto-shoot) needs camera access in a top-level secure page. Inside an embed (the claude.ai
 // preview) or without permission, the Camera button becomes the phone's own camera app instead: a file input with capture.
@@ -434,77 +512,89 @@ async function openCamera(cb, which) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 4096 }, height: { ideal: 3072 } }, audio: false });
   } catch (e) { console.warn('live camera refused', e); nativeCamera(); toast?.(t('camRetry')); return; }
-  camTarget = cb; ori = null; levelSince = 0; $('#cam').hidden = false; const v = $('#camV'); v.srcObject = stream; await v.play();
+  camTarget = cb; ori = null; levelSince = 0; $('#cam').hidden = false; $('#cam').classList.remove('level'); $('#shutter').style.setProperty('--hold', 0); const v = $('#camV'); v.srcObject = stream; await v.play();
   $('#camHint').textContent = t('s1'); say(t('s1say'));
   window.addEventListener('deviceorientation', onTilt);
 }
 // Level bubble + auto-shoot: hold the phone flat (within 3°) for 0.7 s and the photo takes itself.
 function onTilt(e) {
+  if (e.beta == null || e.gamma == null) return;   // laptops fire one empty reading: that is not "level"
   ori = { beta: e.beta, gamma: e.gamma };
-  const bx = Math.max(-15, Math.min(15, e.gamma || 0)), by = Math.max(-15, Math.min(15, e.beta || 0));
-  const tilt = Math.hypot(e.beta || 0, e.gamma || 0), flat = tilt < 3;
-  const d = $('#tiltDot'); d.style.setProperty('--tx', `${bx}px`); d.style.setProperty('--ty', `${by}px`); d.style.setProperty('--tc', flat ? '#5f5' : tilt < 10 ? '#ffd27a' : '#ff7a5c');
-  $('#camHint').textContent = flat ? t('level') : tilt < 10 ? t('almost') : t('s1');
-  const now2 = performance.now();
-  if (!flat) { levelSince = 0; return; }
+  const bx = clamp(e.gamma, -15, 15), by = clamp(e.beta, -15, 15);
+  const tilt = Math.hypot(e.beta, e.gamma), flat = tilt < 3;
+  const d = $('#tiltDot'); d.style.setProperty('--tx', `${bx}px`); d.style.setProperty('--ty', `${by}px`); d.style.setProperty('--tc', flat ? '#7be3a4' : tilt < 10 ? '#eaa91f' : '#ff7a5c');
+  $('#camHint').textContent = flat ? t('level') : tilt < 10 ? t('almost') : t('s1'); $('#cam').classList.toggle('level', flat);
+  const now2 = performance.now(), sh = $('#shutter');
+  if (!flat) { levelSince = 0; sh.style.setProperty('--hold', 0); return; }
   if (!levelSince) levelSince = now2;
-  else if (now2 - levelSince > 700 && !shooting && stream) { cue('ok'); shoot(); }
+  sh.style.setProperty('--hold', Math.min(1, (now2 - levelSince) / 700).toFixed(2));   // the ring fills while you hold steady
+  if (now2 - levelSince > 700 && !shooting && stream) { cue('ok'); shoot(); }
 }
 function closeCamera() { stream?.getTracks().forEach((tr) => tr.stop()); stream = null; $('#cam').hidden = true; window.removeEventListener('deviceorientation', onTilt); }
 
 function ledger() {
-  const s = S.t; const parts = [];
-  parts.push(`<span>measure <b>${s.measure ?? '—'} ms</b></span>`);
-  parts.push(`<span>AI <b>${s.peel ?? '—'} ms</b> on phone</span>`);
-  parts.push(`<span>server calls <b>0</b></span>`);
-  parts.push(`<span class="z">cost <b>₹0.00</b></span>`);
-  if (S.receipt) parts.push(`<span>proof <b>${S.receipt.code}</b></span>`);
-  $('#ledger').innerHTML = parts.join('');
+  const s = S.t, ms = (x) => (x == null ? '—' : `${x} ms`);
+  $('#ledger').innerHTML = `<span>measure <b>${ms(s.measure)}</b></span><span>AI <b>${ms(s.peel)}</b></span><span>server <b>0</b></span><span class="z">cost <b>₹0.00</b></span>`;
 }
 
 // ---------------- BUYER: product, Fit Twin, Doorstep ----------------
-const B = { receipt: null, mode: 'fit' };
-async function demoReceipt() {
-  const { cv } = await getCv(); const ph = await loadPhoto('samples/demo/kurta_indigo.jpg'); const g = await sampleSensor('samples/demo/kurta_indigo.jpg');
-  const m = measure(cv, ph.imageData, { coinMm: 27, ...(g ? { gravity: g } : {}) });
-  const claims = parseClaims('Indigo cotton kurta, size M, 3 pieces, Rs 699');
-  const v = verify({ claims, m, peel: null }); const listing = buildListing({ claims, m, v, peel: null });
-  return makeReceipt({ m, listing, photoHash: ph.hash, coinLabel: '₹10 coin' });
+const B = { receipt: null, mode: 'fit', linked: null, last: null };
+let demoP = null;
+function demoReceipt() {   // measured once, then reused: switching tabs must not re-measure the demo kurta
+  return (demoP = demoP || (async () => {
+    const { cv } = await getCv(); const ph = await loadPhoto('samples/demo/kurta_indigo.jpg'); const g = await sampleSensor('samples/demo/kurta_indigo.jpg');
+    const m = measure(cv, ph.imageData, { coinMm: 27, ...(g ? { gravity: g } : {}) });
+    const claims = parseClaims('Indigo cotton kurta, size M, 3 pieces, Rs 699');
+    const v = verify({ claims, m, peel: null }); const listing = buildListing({ claims, m, v, peel: null });
+    return makeReceipt({ m, listing, photoHash: ph.hash, coinLabel: '₹10 coin' });
+  })().catch((e) => { demoP = null; throw e; }));
 }
+// A receipt arrives inside a link, so it is untrusted: check its shape before anything is drawn from it.
+function cleanReceipt(r) {
+  const num = (x) => typeof x === 'number' && Number.isFinite(x), numOrNull = (x) => x == null || num(x), strOrNull = (x) => x == null || typeof x === 'string';
+  if (!r || typeof r !== 'object' || typeof r.code !== 'string' || !/^CP-[0-9A-F]{4}-[0-9A-F]{4}$/.test(r.code)) return null;
+  if (![r.L, r.W, r.e].every(num) || ![r.B, r.GL, r.p].every(numOrNull) || ![r.ti, r.th, r.s, r.mat, r.cat, r.c].every(strOrNull)) return null;
+  if (!Array.isArray(r.col) || r.col.length !== 3 || !r.col.every(num)) return null;
+  if (!Array.isArray(r.o) || r.o.length < 3 || r.o.length > 400 || !r.o.every((q) => Array.isArray(q) && q.length === 2 && q.every(num))) return null;
+  return r;
+}
+let buyerTok = 0;
 async function showBuyer(mode, enc) {
-  B.mode = mode; B.receipt = null;
-  if (enc) { try { B.receipt = decodeReceipt(enc); } catch (_) { B.receipt = null; } }
-  if (!B.receipt) { try { const last = localStorage.getItem('cp_last'); if (last) B.receipt = decodeReceipt(last); } catch (_) { /* fine */ } }
-  if (!B.receipt) B.receipt = await demoReceipt();
-  await renderProduct(B.receipt);
+  const tok = ++buyerTok; B.mode = mode; B.last = null; let r = null;
+  if (enc) { try { r = cleanReceipt(decodeReceipt(enc)); } catch (_) { r = null; } if (r) B.linked = r; else toast('This proof link is damaged. Showing the demo item.'); }
+  if (!r && B.linked) r = B.linked;   // opened from a seller's link: Fit and Doorstep both stay on that item
+  if (!r) { try { const last = localStorage.getItem('cp_last'); if (last) r = cleanReceipt(decodeReceipt(last)); } catch (_) { /* fine */ } }
   $('#bIcon').innerHTML = icon(mode === 'door' ? 'door' : 'shirt'); $('#bH').textContent = t(mode === 'door' ? 'door' : 'fit');
   $('#bSay').innerHTML = icon('sound'); $('#bSay').onclick = () => say(t(mode === 'door' ? 'doorsay' : 'fitsay'), true);
   const list = BUYER_SAMPLES[mode === 'door' ? 'door' : 'fit'];
   $('#bSamples').innerHTML = list.map((s, i) => `<button type="button" data-i="${i}"><img src="${s.file.replace('samples/demo/', 'samples/demo/thumbs/')}" alt="" loading="lazy"><span class="play"></span>${s.label}</button>`).join('');
   $$('#bSamples button').forEach((b) => (b.onclick = () => runBuyer(list[+b.dataset.i].file)));
-  $('#stage2').hidden = true; $('#bResult').innerHTML = '';
-  say(t(mode === 'door' ? 'doorsay' : 'fitsay'));
+  $('#stage2').hidden = true; $('#buyerTool').classList.remove('has-photo'); $('#bResult').innerHTML = ''; $('#gate2').innerHTML = ''; $('#bChips').innerHTML = '';
+  if (!r) { if (!B.receipt) $('#productCard').innerHTML = `<div class="pcard"><div class="pbody"><span class="lbl">${esc(t('measuring'))}…</span></div></div>`; try { r = await demoReceipt(); } catch (e) { console.warn(e); return; } }
+  if (tok !== buyerTok) return;
+  B.receipt = r; await renderProduct(r);
+  if (tok === buyerTok) say(t(mode === 'door' ? 'doorsay' : 'fitsay'));
 }
 async function renderProduct(r) {
   const ok = (await codeOf(r)) === r.code;
-  const svg = silhouetteSVG([{ o: r.o, colour: '#1d2033', fill: `lab(${r.col[0]}% ${r.col[1]} ${r.col[2]})` }]);
-  $('#productCard').innerHTML = `<div class="pcard"><div class="pimg" style="padding:14px">${svg}<div class="stamp"><div>MEASURED<b>${r.code}</b>₹10 COIN</div></div></div>
-    <div class="pbody"><h3>${esc(r.ti)}</h3>${getLang() === 'hi' && r.th ? `<div class="hi">${esc(r.th)}</div>` : ''}<div class="price">${r.p ? '₹' + r.p : ''}</div>
-    <div class="facts"><div class="fact">${icon('ruler')}<span>${r.g ? `<b>${r.B}</b> cm chest · <b>${r.GL}</b> cm` : `<b>${r.L} × ${r.W}</b> cm`}</span></div>${r.s ? `<div class="fact">${icon('shirt')}<span>Size <b>${r.s}</b></span></div>` : ''}${r.mat ? `<div class="fact">${icon('fabric')}<span>${esc(r.mat)}</span></div>` : ''}</div>
+  const svg = silhouetteSVG([{ o: r.o, colour: '#171a3d', fill: `lab(${+r.col[0]}% ${+r.col[1]} ${+r.col[2]})` }]);
+  $('#productCard').innerHTML = `<div class="pcard"><div class="pimg">${svg}<div class="stamp"><div>MEASURED<b>${esc(r.code)}</b>${esc((r.c || '₹10 coin').replace(/ \(.*\)/, '').toUpperCase())}</div></div></div>
+    <div class="pbody"><h3>${esc(r.ti)}</h3>${getLang() === 'hi' && r.th ? `<div class="hi">${esc(r.th)}</div>` : ''}${r.p ? `<div class="price">₹${esc(r.p)}</div>` : ''}
+    <div class="facts"><div class="fact">${icon('ruler')}<span>${r.g ? `<b>${esc(r.B)}</b> cm chest · <b>${esc(r.GL)}</b> cm` : `<b>${esc(r.L)} × ${esc(r.W)}</b> cm`}</span></div>${r.s ? `<div class="fact">${icon('shirt')}<span>Size <b>${esc(r.s)}</b></span></div>` : ''}${r.mat ? `<div class="fact">${icon('fabric')}<span>${esc(r.mat)}</span></div>` : ''}</div>
     <span class="verify ${ok ? 'ok' : 'bad'}">${ok ? '✓ Proof of Measure intact' : '✕ numbers were changed after measuring'}</span></div></div>`;
 }
 function silhouetteSVG(items) {
-  const aligned = items.map((it) => ({ ...it, pts: alignOutline(it.o) }));
+  const aligned = items.map((it) => ({ ...it, pts: alignOutline(it.o, it.axis) }));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const a of aligned) for (const [x, y] of a.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const pad = 20, coinR = 13.5; const W = x1 - x0 + 2 * pad + 60, H = y1 - y0 + 2 * pad;
-  const polys = aligned.map((a, i) => `<polygon points="${a.pts.map(([x, y]) => `${(x - x0 + pad).toFixed(1)},${(y - y0 + pad).toFixed(1)}`).join(' ')}" fill="${a.fill || 'none'}" fill-opacity="${a.fill ? 0.85 : 0}" stroke="${a.colour}" stroke-width="${Math.max(W, H) / 150}" stroke-linejoin="round" ${i ? `stroke-dasharray="${Math.max(W, H) / 55}"` : ''}/>`).join('');
-  return `<svg class="silhouette" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" role="img" aria-label="measured outline">${polys}<circle cx="${(W - 30).toFixed(0)}" cy="${(H - pad - coinR).toFixed(0)}" r="${coinR}" fill="#c9a253"/><circle cx="${(W - 30).toFixed(0)}" cy="${(H - pad - coinR).toFixed(0)}" r="${coinR * 0.68}" fill="#c9cbd2"/></svg>`;
+  const polys = aligned.map((a, i) => `<polygon points="${a.pts.map(([x, y]) => `${(x - x0 + pad).toFixed(1)},${(y - y0 + pad).toFixed(1)}`).join(' ')}" fill="${a.fill || 'none'}" fill-opacity="${a.fill ? 0.85 : 0}" stroke="${a.colour}" stroke-width="${Math.max(W, H) / 150}" stroke-linejoin="round" ${i ? 'class="d2" pathLength="1"' : ''}/>`).join('');
+  return `<svg class="silhouette" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" role="img" aria-label="measured outline">${polys}<circle cx="${(W - 30).toFixed(0)}" cy="${(H - pad - coinR).toFixed(0)}" r="${coinR}" fill="#b98a2e"/><circle cx="${(W - 30).toFixed(0)}" cy="${(H - pad - coinR).toFixed(0)}" r="${coinR * 0.68}" fill="#c6c9d1"/></svg>`;
 }
-function alignOutline(o) {
+function alignOutline(o, axis) {
   const n = o.length; const mx = o.reduce((s, p) => s + p[0], 0) / n, my = o.reduce((s, p) => s + p[1], 0) / n;
   let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of o) { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); }
-  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy); const c = Math.cos(-th + Math.PI / 2), s = Math.sin(-th + Math.PI / 2);
+  const th = axis ? Math.atan2(axis[1], axis[0]) : 0.5 * Math.atan2(2 * sxy, sxx - syy); const c = Math.cos(-th + Math.PI / 2), s = Math.sin(-th + Math.PI / 2);
   let pts = o.map(([x, y]) => [(x - mx) * c - (y - my) * s, (x - mx) * s + (y - my) * c]);
   const top = pts.filter((p) => p[1] < 0), bot = pts.filter((p) => p[1] >= 0);
   const spread = (a) => (a.length ? Math.max(...a.map((p) => p[0])) - Math.min(...a.map((p) => p[0])) : 0);
@@ -512,34 +602,53 @@ function alignOutline(o) {
   return pts;
 }
 async function runBuyer(src, gravity = null) {
-  $('#stage2').hidden = false; $('#gate2').innerHTML = ''; $('#bChips').innerHTML = `<div class="mchip"><div><b>…</b><small>measuring</small></div></div>`; $('#bResult').innerHTML = '';
-  const ph = await loadPhoto(src); const { cv } = await getCv();
-  const g = gravity || await sampleSensor(src);
-  const m = measure(cv, ph.imageData, { coinMm: COINS[$('#coinSel2')?.value || 'inr10'].mm, ...(g ? { gravity: g } : {}) }); drawOverlay($('#ov2'), ph.canvas, m);
-  if (!m.ok) { $('#bChips').innerHTML = ''; $('#gate2').innerHTML = verdictHTML('bad', t('retake'), esc(m.reason)); cue('bad'); say(t('retake')); return; }
-  $('#bChips').innerHTML = chipsFor(m);
-  const r = B.receipt; const door = B.mode === 'door'; const cmp = compareToReceipt(r, m, door ? 'doorstep' : 'fit');
-  const svg = silhouetteSVG([{ o: r.o, colour: '#1d2033' }, { o: outlineMm(m), colour: '#ff7a5c' }]);
+  const tok = ++buyerTok, shot = $('#shot2'); if (!B.receipt) return;
+  let ph; try { ph = await loadPhoto(src); } catch (e) { console.warn('photo not readable', e); toast(t('badphoto')); cue('bad'); return; }
+  const g = gravity || await sampleSensor(src); if (tok !== buyerTok) return;
+  $('#buyerTool').classList.add('has-photo'); $('#stage2').hidden = false; $('#gate2').innerHTML = ''; $('#bChips').innerHTML = ''; $('#bResult').innerHTML = ''; B.last = null;
+  drawShot(2, ph.canvas, null); shot.classList.add('busy');
+  { const y = $('#buyerTool').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
+  let m;
+  try { const { cv } = await getCv(); await paintTick(); if (tok !== buyerTok) return;
+    // the listing says what the item is, so the buyer's photo is measured the same way (a tee is not guessed to be shorts)
+    m = measure(cv, ph.full || ph.imageData, { coinMm: COINS[$('#coinSel2')?.value || 'inr10'].mm, kind: B.receipt.g ? 'top' : 'flat', ...(g ? { gravity: g } : {}) });
+  } catch (e) { console.warn('measure failed', e); m = { ok: false, gate: 'error', reason: 'This photo could not be measured. Lay the item flat with the coin beside it and try again.' }; }
+  if (tok !== buyerTok) return;
+  shot.classList.remove('busy'); drawShot(2, ph.canvas, m);
+  if (!m.ok) { $('#gate2').innerHTML = verdictHTML('bad', t('retake'), esc(m.reason)); cue('bad'); say(t('retake')); return; }
+  showChips($('#bChips'), m, true, true);
+  B.last = { m }; renderBuyerResult(true);
+}
+function renderBuyerResult(first) {
+  const r = B.receipt, m = B.last.m, door = B.mode === 'door', cmp = compareToReceipt(r, m, door ? 'doorstep' : 'fit');
+  const ln = (m.overlay.lines || []).find((l) => l.name === 'length' && !l.path);   // the garment's own axis, when the engine found one
+  const svg = silhouetteSVG([{ o: r.o, colour: '#171a3d' }, { o: outlineMm(m), colour: '#c4372b', axis: ln ? [ln.b[0] - ln.a[0], ln.b[1] - ln.a[1]] : null }]);
   const lv = door ? (cmp.ok ? 'ok' : 'bad') : (Math.abs(cmp.d) <= 1.5 ? 'ok' : Math.abs(cmp.d) <= 4 ? 'warn' : 'bad');
-  const head = door ? t(cmp.ok ? 'doorok' : 'doorbad') : cmp.feel;
+  const head = door ? t(cmp.ok ? 'doorok' : 'doorbad') : cmp.feel[0].toUpperCase() + cmp.feel.slice(1);
+  // Doorstep judges every row against the tolerance. Fit only judges the chest: a kurta is meant to be longer than a tee.
+  const rowCls = (x, i) => (door ? (x.ok === false ? 'bad' : 'ok') : i === 0 ? (lv === 'ok' ? 'ok' : lv === 'bad' ? 'bad' : '') : '');
   $('#bResult').innerHTML = `${verdictHTML(lv, esc(head), esc(cmp.verdict))}
-    <div class="cmp">${cmp.rows.map((x) => `<div class="${x.ok === false ? 'bad' : 'ok'}"><small>${x.k}</small><b>${x.diff > 0 ? '+' : ''}${x.diff} cm</b><small>${x.listed} → ${x.now}</small></div>`).join('')}</div>
-    <p class="muted small">navy = listing · orange = ${door ? 'delivered' : 'yours'} · tolerance ±${cmp.tol ?? '—'}%</p>${svg}`;
-  cue(lv); say(head);
+    <div class="cmp go">${cmp.rows.map((x, i) => `<div class="${rowCls(x, i)}" style="--d:${(0.15 + i * 0.08).toFixed(2)}s"><span class="lbl">${esc(x.k)}</span><b>${x.diff > 0 ? '+' : ''}${x.diff} cm</b><small>${x.listed} → ${x.now}</small></div>`).join('')}</div>
+    <div class="sil-wrap go" style="--d:.3s"><div class="legend"><span><i></i>${esc(t('listed'))}</span><span><i class="b"></i>${esc(t(door ? 'delivered' : 'yours'))}</span>${door ? `<span>tolerance ±${cmp.tol}%</span>` : ''}</div>${svg}</div>`;
+  if (!first) { $('#bResult .verdict').classList.remove('stampin'); $$('#bResult .go').forEach((e) => e.classList.remove('go')); return; }
+  $$('#bResult .cmp b').forEach((b) => countUp(b)); cue(lv); say(head);
 }
 function outlineMm(m) { if (m.outline_mm) return m.outline_mm; const p = m.overlay.product, s = m.px_per_mm, pts = []; const step = Math.max(1, Math.floor(p.length / 2 / 48)); for (let i = 0; i < p.length; i += 2 * step) pts.push([p[i] / s, p[i + 1] / s]); return pts; }
-$('#buyerIn').addEventListener('change', (e) => e.target.files[0] && runBuyer(e.target.files[0]));
+$('#buyerIn').addEventListener('change', (e) => { if (e.target.files[0]) runBuyer(e.target.files[0]); e.target.value = ''; });
 
 // ---------------- router (plain #names: #sell, #fit, #door, #p-<receipt>) ----------------
 async function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'sell';
   const view = h.startsWith('p-') || h.startsWith('p/') ? 'p' : h.split('/')[0];
-  const tab = view === 'p' ? 'door' : view;
-  $$('.modes a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
-  const sell = tab === 'sell' || !['fit', 'door'].includes(tab);
-  $('#view-sell').hidden = !sell; $('#view-buyer').hidden = sell; $('.dots').hidden = !sell;
-  if (!sell) await showBuyer(tab, view === 'p' ? h.slice(2) : null);
-  else openStep(maxStep() > 1 ? S.step : 1, false);
+  const tab = view === 'p' ? 'door' : ['fit', 'door'].includes(view) ? view : 'sell';
+  $$('.modes a').forEach((a) => { const on = a.dataset.tab === tab; a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
+  $('#modes').style.setProperty('--m', ['sell', 'fit', 'door'].indexOf(tab));
+  const sell = tab === 'sell';
+  $('#view-sell').hidden = !sell; $('#view-buyer').hidden = sell;
+  speechSynthesis?.cancel?.();
+  if (!sell) { if (booted) window.scrollTo({ top: 0 }); await showBuyer(tab, view === 'p' ? h.slice(2) : null); }
+  else openStep(Math.min(S.step, maxStep()), false);
+  booted = true;
 }
 window.addEventListener('hashchange', route);
 $('#voiceBtn').onclick = () => { setVoice(!voiceEnabled()); paint(); };
