@@ -42,11 +42,11 @@ export const T = {
   },
 };
 
-let lang = 'hi', voiceOn = true;
-try { lang = localStorage.getItem('cp_lang') || 'hi'; voiceOn = localStorage.getItem('cp_voice') !== '0'; } catch (_) { /* storage off */ }
+let lang = 'en', voiceOn = true; // English by default; Hindi and Bengali one tap away
+try { lang = localStorage.getItem('cp_lang2') || 'en'; voiceOn = localStorage.getItem('cp_voice') !== '0'; } catch (_) { /* storage off */ }
 export const getLang = () => lang;
 export const t = (k) => T[lang][k] ?? T.en[k] ?? k;
-export function setLang(l) { lang = l; try { localStorage.setItem('cp_lang', l); } catch (_) { /* fine */ } document.documentElement.lang = l; }
+export function setLang(l) { lang = l; try { localStorage.setItem('cp_lang2', l); } catch (_) { /* fine */ } document.documentElement.lang = l; }
 export function setVoice(on) { voiceOn = on; try { localStorage.setItem('cp_voice', on ? '1' : '0'); } catch (_) { /* fine */ } if (!on) speechSynthesis?.cancel(); }
 export const voiceEnabled = () => voiceOn;
 

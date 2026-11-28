@@ -29,20 +29,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await app.locator('#samples button').nth(0).click(); await ready1();
   await sleep(800); await scrollTo('#stage1'); await sleep(4500);
   // 3. speak
-  await page.evaluate(() => cap('2 · One sentence', 'Say it in your language.', 'The seller presses the mic and speaks once, in Hindi: <b>"pure silk dupatta, two metres, size XL, red, ₹450"</b>. CoinPeel turns it into checkable claims.'));
+  await page.evaluate(() => cap('2 · One sentence', 'Say it in your language.', 'The seller presses the mic and speaks once, in English, Hindi or Bengali: <b>"pure silk dupatta, 2 metres long, size XL, red, ₹450"</b>. CoinPeel turns it into checkable claims.'));
   mark('speak'); await app.locator('#next1').click(); await sleep(900);
   await fr().evaluate(() => { document.querySelector('#said').value = ''; });
-  await app.locator('#said').pressSequentially('यह शुद्ध रेशम का दुपट्टा है, दो मीटर लंबा, साइज़ XL, लाल रंग, 450 रुपये', { delay: 45 });
+  await app.locator('#said').pressSequentially('Pure silk dupatta, 2 metres long, size XL, red, Rs 450', { delay: 55 });
   await sleep(1500);
   // 4. peel
   await page.evaluate(() => cap('3 · The Peel', 'AI looks. Code checks.', 'An open-source vision model on the phone reads the photo. Then plain code checks every claim against the coin and the pixels. <b>2 metres? It is 62 cm.</b> "XL" on a scarf? Meaningless. "Pure silk"? Looks synthetic.'));
   mark('peel'); await app.locator('#peelBtn').click(); await app.locator('#peelOut').waitFor({ state: 'visible', timeout: 300000 });
   await sleep(600); await scrollTo('#st3'); await sleep(5500);
-  await page.evaluate(() => cap('3 · The Peel', 'A red light, with a fix.', 'Red cross, low buzz, spoken warning: <b>don\'t sell it like this, it will come back.</b> Return-Risk 76, publishing blocked. Every flag has a reason and a one-tap fix.'));
+  await page.evaluate(() => cap('3 · The Peel', 'A red light, with a fix.', 'Red cross, low buzz, spoken warning: <b>don\'t sell it like this: it will come back.</b> Return-Risk 76, publishing blocked. Every flag has a reason and a one-tap fix.'));
   await fr().evaluate(() => window.scrollBy({ top: 330, behavior: 'smooth' })); await sleep(4500);
   await app.locator('#fixAll').click(); await sleep(2500);
   // 5. listing
-  await page.evaluate(() => cap('4 · Honest listing', 'Measured. Bilingual. Signed.', 'The listing goes out in English and Hindi with the <b>measured size</b>, the <b>colour from the pixels</b>, and a <b>Proof of Measure</b> code: a hash of the numbers and the photo.'));
+  await page.evaluate(() => cap('4 · Honest listing', 'Measured. Honest. Signed.', 'The listing goes out in plain English (Hindi with one tap) with the <b>measured size</b>, the <b>colour from the pixels</b>, and a <b>Proof of Measure</b> code: a hash of the numbers and the photo.'));
   mark('listing'); await scrollTo('#st4'); await sleep(1800);
   await app.locator('#pubBtn').click(); await sleep(1200); await fr().evaluate(() => document.querySelector('#listingOut .proof')?.scrollIntoView({ behavior: 'smooth', block: 'center' })); await sleep(4500);
   // 6. doorstep

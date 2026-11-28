@@ -13,13 +13,13 @@ const toast = (msg) => { const el = $('#toast'); el.textContent = msg; el.hidden
 const now = () => performance.now();
 
 const SAMPLES = [
-  { file: 'samples/demo/scarf_trap.jpg', label: 'Stole', say: 'यह शुद्ध रेशम का दुपट्टा है, दो मीटर लंबा, साइज़ XL, लाल रंग, 450 रुपये' },
+  { file: 'samples/demo/scarf_trap.jpg', label: 'Stole', say: { en: 'Pure silk dupatta, 2 metres long, size XL, red, Rs 450', hi: 'यह शुद्ध रेशम का दुपट्टा है, दो मीटर लंबा, साइज़ XL, लाल रंग, 450 रुपये', bn: 'খাঁটি সিল্ক ওড়না, দুই মিটার লম্বা, সাইজ XL, লাল, ৪৫০ টাকা' } },
   { file: 'samples/demo/kurta_indigo.jpg', label: 'Kurta', say: 'Indigo cotton kurta, size L, 3 pieces, Rs 699' },
   { file: 'samples/demo/book.jpg', label: 'Book', say: 'Hardcover book, 24 by 16 cm, ₹350' },
 ];
 const SAYINGS = {
   hi: ['यह शुद्ध रेशम का दुपट्टा है, दो मीटर लंबा, साइज़ XL, लाल रंग, 450 रुपये', 'नीला सूती कुर्ता, साइज़ L, 699 रुपये'],
-  en: ['Indigo cotton kurta, size L, 3 pieces, Rs 699', 'Pure silk dupatta, 2 metre, size XL, red, Rs 450'],
+  en: ['Pure silk dupatta, 2 metres long, size XL, red, Rs 450', 'Indigo cotton kurta, size L, 3 pieces, Rs 699'],
   bn: ['খাঁটি সিল্ক ওড়না, লাল, ৪৫০ টাকা', 'নীল সুতি কুর্তা, সাইজ L, ৬৯৯ টাকা'],
 };
 const BUYER_SAMPLES = {
@@ -137,7 +137,7 @@ function initSell() {
   $('#photoIn').addEventListener('change', (e) => { if (e.target.files[0]) { S.sampleSay = null; runMeasure(e.target.files[0]); } });
   coinSel.addEventListener('change', () => S.photo && runMeasure(null));
   $('#samples').innerHTML = SAMPLES.map((s, i) => `<button type="button" data-i="${i}"><img src="${s.file}" alt="" loading="lazy"><span class="play"></span>${s.label}</button>`).join('');
-  $$('#samples button').forEach((b) => (b.onclick = () => { const s = SAMPLES[+b.dataset.i]; S.sampleSay = s.say; runMeasure(s.file); }));
+  $$('#samples button').forEach((b) => (b.onclick = () => { const s = SAMPLES[+b.dataset.i]; S.sampleSay = typeof s.say === 'string' ? s.say : (s.say[getLang()] || s.say.en); runMeasure(s.file); }));
   $('#next1').onclick = () => { openStep(2); prefetchAI(); };
   $$('#view-sell .head').forEach((h) => (h.onclick = (e) => { const n = +h.closest('.step').dataset.s; if (e.target.closest('.say')) { say(t(`s${n}say`), true); return; } if (n <= maxStep()) openStep(n, false); }));
   $('#said').addEventListener('input', () => { $('#peelBtn').disabled = !S.m?.ok; });
@@ -247,7 +247,7 @@ function renderListing() {
   ];
   const sizes = L.sizeChart ? `<div class="sizes">${L.sizeChart.map((s) => `<span class="${s.you ? 'you' : ''}">${s.size}<small>${s.flat_cm}</small></span>`).join('')}</div>` : '';
   $('#listingOut').innerHTML = `<div class="pcard"><div class="pimg"><img src="${crop}" alt="">${S.receipt ? `<div class="stamp"><div>MEASURED<b>${S.receipt.code}</b>₹10 COIN</div></div>` : ''}</div>
-    <div class="pbody"><h3>${esc(L.titleEn)}</h3><div class="hi">${esc(L.titleHi)}</div><div class="price">${L.price ? '₹' + L.price : ''}</div>
+    <div class="pbody"><h3>${esc(L.titleEn)}</h3>${getLang() === 'hi' ? `<div class="hi">${esc(L.titleHi)}</div>` : ''}<div class="price">${L.price ? '₹' + L.price : ''}</div>
     <div class="facts">${facts.map(([ic, txt, sw]) => `<div class="fact">${sw ? `<span class="swatch" style="background:${sw}"></span>` : icon(ic)}<span>${txt}</span></div>`).join('')}</div>${sizes}
     ${S.receipt ? `<div class="proof"><div class="qr" id="qr"></div><div><div class="muted small">PROOF OF MEASURE</div><div class="code">${S.receipt.code}</div><div class="small"><a href="${productLink()}" target="_blank" rel="noopener">Buyer page ↗</a></div></div></div>` : ''}
     <div class="listing-actions"><button class="btn sun xl" id="pubBtn" type="button" ${v.block ? 'disabled' : ''}>${icon('seal')}<span>${S.receipt ? '✓' : t('publish')}</span></button><button class="btn" id="csvBtn" type="button">CSV</button><button class="btn" id="jsonBtn" type="button">JSON</button></div></div></div>`;
@@ -360,7 +360,7 @@ async function renderProduct(r) {
   const ok = (await codeOf(r)) === r.code;
   const svg = silhouetteSVG([{ o: r.o, colour: '#1d2033', fill: `lab(${r.col[0]}% ${r.col[1]} ${r.col[2]})` }]);
   $('#productCard').innerHTML = `<div class="pcard"><div class="pimg" style="padding:14px">${svg}<div class="stamp"><div>MEASURED<b>${r.code}</b>₹10 COIN</div></div></div>
-    <div class="pbody"><h3>${esc(r.ti)}</h3><div class="hi">${esc(r.th)}</div><div class="price">${r.p ? '₹' + r.p : ''}</div>
+    <div class="pbody"><h3>${esc(r.ti)}</h3>${getLang() === 'hi' && r.th ? `<div class="hi">${esc(r.th)}</div>` : ''}<div class="price">${r.p ? '₹' + r.p : ''}</div>
     <div class="facts"><div class="fact">${icon('ruler')}<span>${r.g ? `<b>${r.B}</b> cm chest · <b>${r.GL}</b> cm` : `<b>${r.L} × ${r.W}</b> cm`}</span></div>${r.s ? `<div class="fact">${icon('shirt')}<span>Size <b>${r.s}</b></span></div>` : ''}${r.mat ? `<div class="fact">${icon('fabric')}<span>${esc(r.mat)}</span></div>` : ''}</div>
     <span class="verify ${ok ? 'ok' : 'bad'}">${ok ? '✓ Proof of Measure intact' : '✕ numbers were changed after measuring'}</span></div></div>`;
 }
