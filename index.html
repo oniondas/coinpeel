@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CoinPeel</title>
 <meta name="description" content="One photo with a ₹10 coin and one sentence in your language: a measured, claim-checked listing. Buyers check fit and deliveries with the same coin.">
-<meta name="theme-color" content="#f3ecdd">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,8 +27,7 @@
 </header>
 
 <nav class="modes" id="modes" aria-label="Mode">
-  <i class="thumb" aria-hidden="true"></i>
-  <a href="#sell" data-tab="sell"><span class="mi" data-icon="tag"></span><span class="ml" data-t="tab_sell"></span></a>
+    <a href="#sell" data-tab="sell"><span class="mi" data-icon="tag"></span><span class="ml" data-t="tab_sell"></span></a>
   <a href="#fit" data-tab="fit"><span class="mi" data-icon="shirt"></span><span class="ml" data-t="tab_fit"></span></a>
   <a href="#door" data-tab="door"><span class="mi" data-icon="door"></span><span class="ml" data-t="tab_door"></span></a>
 </nav>
@@ -36,26 +35,17 @@
 <main id="app">
 <!-- ===================== SELL: four steps on a measuring tape ===================== -->
 <section id="view-sell" class="view">
-  <ol class="rail" id="dots" aria-label="Steps" style="--i:0">
-    <li data-s="1"><button type="button"><b>1</b><span data-t="r1"></span></button></li>
-    <li data-s="2"><button type="button"><b>2</b><span data-t="r2"></span></button></li>
-    <li data-s="3"><button type="button"><b>3</b><span data-t="r3"></span></button></li>
-    <li data-s="4"><button type="button"><b>4</b><span data-t="r4"></span></button></li>
-    <i class="roller" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" class="rim"/><circle cx="20" cy="20" r="11.5" class="core"/><path d="M20 4v4M20 32v4M4 20h4M32 20h4M8.7 8.7l2.8 2.8M28.5 28.5l2.8 2.8M31.3 8.7l-2.8 2.8M11.5 28.5l-2.8 2.8" class="mill"/><path d="M16.5 15.5h7M16.5 19h7M20.5 19c0 3-3.5 3.6-3.5 3.6l5 4" class="rs"/></svg></i>
+  <ol class="rail" id="dots" aria-label="Steps">
+    <li data-s="1"><button type="button"><span data-t="r1"></span></button></li>
+    <li data-s="2"><button type="button"><span data-t="r2"></span></button></li>
+    <li data-s="3"><button type="button"><span data-t="r3"></span></button></li>
+    <li data-s="4"><button type="button"><span data-t="r4"></span></button></li>
   </ol>
 
   <article class="step" id="st1" data-s="1">
-    <div class="head"><span class="idx">01</span><h2 data-t="s1"></h2><button class="say" data-say="s1say" type="button" aria-label="Listen"></button></div>
+    <div class="head"><h2 data-t="s1"></h2><button class="say" data-say="s1say" type="button" aria-label="Listen"></button></div>
     <div class="body">
-      <figure class="pict" aria-hidden="true">
-        <svg viewBox="0 0 320 168">
-          <path class="brk" d="M14 34V14h20M286 14h20v20M306 134v20h-20M34 154H14v-20"/>
-          <path class="cloth" d="M92 44l28-15c6 9 22 9 28 0l28 15 24 26-17 15-15-13v72H100V72L85 85 68 70z"/>
-          <g class="dim"><path d="M100 156h76" class="dl"/><path d="M100 150v12M176 150v12" class="dl"/></g>
-          <g class="coinpic"><circle cx="252" cy="118" r="26" class="ping"/><circle cx="252" cy="118" r="17" class="rim"/><circle cx="252" cy="118" r="10.5" class="core"/></g>
-          <text x="252" y="158" class="cap">27 mm</text>
-        </svg>
-      </figure>
+      <p class="lead" data-t="s1say"></p>
       <div class="stage" id="stage1" hidden>
         <div class="shot" id="shot1"><canvas id="ov1"></canvas><svg class="ovs" id="ovs1" aria-hidden="true"></svg><div class="scan" aria-hidden="true"><i></i><span data-t="measuring"></span></div></div>
         <div id="gate1"></div>
@@ -66,35 +56,36 @@
       <div class="actions">
         <button class="btn primary xl" id="camBtn" type="button"><span data-icon="photo"></span><span data-t="camera"></span></button>
         <label class="btn primary xl file" id="camBtnL" hidden><input type="file" accept="image/*" capture="environment" id="camIn"><span data-icon="photo"></span><span data-t="camera"></span></label>
-        <label class="btn xl file"><input type="file" accept="image/*" id="photoIn"><span data-icon="item"></span><span data-t="gallery"></span></label>
+        <label class="btn xl file ghost"><input type="file" accept="image/*" id="photoIn"><span data-icon="item"></span><span data-t="gallery"></span></label>
       </div>
-      <div class="coinrow"><span class="lbl" data-t="coin"></span><select id="coinSel" aria-label="Coin"></select></div>
-      <div class="lbl sec" data-t="trysample"></div>
+      <div class="coinrow"><label class="lbl" data-t="coin"></label><select id="coinSel" aria-label="Coin"></select></div>
+      <h3 class="sub" data-t="trysample"></h3>
       <div class="thumbs" id="samples" aria-label="Sample photos"></div>
     </div>
   </article>
 
   <article class="step" id="st2" data-s="2">
-    <div class="head"><span class="idx">02</span><h2 data-t="s2"></h2><button class="say" data-say="s2say" type="button" aria-label="Listen"></button></div>
+    <div class="head"><h2 data-t="s2"></h2><button class="say" data-say="s2say" type="button" aria-label="Listen"></button></div>
     <div class="body">
+      <p class="lead" data-t="s2say"></p>
       <div class="micwrap"><button class="mic" id="micBtn" type="button" aria-pressed="false" aria-label="Speak"><i></i><i></i><span data-icon="mic"></span></button><div class="miclbl" id="micLbl" data-t="speak"></div></div>
       <div class="bubble" id="saidBubble"><textarea id="said" rows="2" aria-label="What you said"></textarea></div>
       <div class="tokens" id="tokens" aria-hidden="true"></div>
-      <div class="lbl sec" data-t="trysaying"></div>
+      <h3 class="sub" data-t="trysaying"></h3>
       <div class="sayings" id="sayings"></div>
       <button class="btn primary xl wide" id="peelBtn" type="button" disabled><span data-icon="check"></span><span data-t="check"></span></button>
     </div>
   </article>
 
   <article class="step" id="st3" data-s="3">
-    <div class="head"><span class="idx">03</span><h2 data-t="s3"></h2><button class="say" data-say="s3say" type="button" aria-label="Listen"></button></div>
+    <div class="head"><h2 data-t="s3"></h2><button class="say" data-say="s3say" type="button" aria-label="Listen"></button></div>
     <div class="body">
       <div class="progress" id="peelProg" hidden><div class="pbar"><i></i></div><span id="peelStatus"></span></div>
       <div id="peelOut" hidden>
         <div id="verdict3"></div>
         <div class="meter" id="meter" aria-label="Return risk">
-          <div class="mhead"><span class="lbl">Return-Risk</span><b id="riskNum">0</b><small>/100</small><em id="riskLvl"></em></div>
-          <div class="track"><i class="z1"></i><i class="z2"></i><i class="z3"></i><div class="needle"></div></div>
+          <div class="mhead"><span>Return risk</span><b id="riskNum">0</b><small>of 100</small><em id="riskLvl"></em></div>
+          <div class="track"><div class="needle"></div></div><div class="zones"><span>low</span><span>medium</span><span>high</span></div>
         </div>
         <ul class="claims" id="claimRows"></ul>
         <div class="row"><button class="btn xl" id="fixAll" type="button"><span data-icon="wand"></span><span data-t="fixall"></span></button><button class="btn primary xl" id="next3" type="button"><span data-t="next"></span><span data-icon="next"></span></button></div>
@@ -110,7 +101,7 @@
   </article>
 
   <article class="step" id="st4" data-s="4">
-    <div class="head"><span class="idx">04</span><h2 data-t="s4"></h2><button class="say" data-say="s4say" type="button" aria-label="Listen"></button></div>
+    <div class="head"><h2 data-t="s4"></h2><button class="say" data-say="s4say" type="button" aria-label="Listen"></button></div>
     <div class="body"><div id="listingOut"></div></div>
   </article>
 </section>
@@ -119,7 +110,7 @@
 <section id="view-buyer" class="view" hidden>
   <article class="product" id="productCard"></article>
   <article class="step open" id="buyerTool">
-    <div class="head"><span class="idx" id="bIcon"></span><h2 id="bH"></h2><button class="say" id="bSay" type="button" aria-label="Listen"></button></div>
+    <div class="head"><span id="bIcon" hidden></span><h2 id="bH"></h2><button class="say" id="bSay" type="button" aria-label="Listen"></button></div>
     <div class="body">
       <div class="stage" id="stage2" hidden>
         <div class="shot" id="shot2"><canvas id="ov2"></canvas><svg class="ovs" id="ovs2" aria-hidden="true"></svg><div class="scan" aria-hidden="true"><i></i><span data-t="measuring"></span></div></div>
@@ -130,17 +121,17 @@
       <div class="actions">
         <button class="btn primary xl" id="camBtn2" type="button"><span data-icon="photo"></span><span data-t="camera"></span></button>
         <label class="btn primary xl file" id="camBtn2L" hidden><input type="file" accept="image/*" capture="environment" id="camIn2"><span data-icon="photo"></span><span data-t="camera"></span></label>
-        <label class="btn xl file"><input type="file" accept="image/*" id="buyerIn"><span data-icon="item"></span><span data-t="gallery"></span></label>
+        <label class="btn xl file ghost"><input type="file" accept="image/*" id="buyerIn"><span data-icon="item"></span><span data-t="gallery"></span></label>
       </div>
-      <div class="coinrow"><span class="lbl" data-t="coin"></span><select id="coinSel2" aria-label="Coin"></select></div>
-      <div class="lbl sec" data-t="trysample"></div>
+      <div class="coinrow"><label class="lbl" data-t="coin"></label><select id="coinSel2" aria-label="Coin"></select></div>
+      <h3 class="sub" data-t="trysample"></h3>
       <div class="thumbs" id="bSamples"></div>
     </div>
   </article>
 </section>
+<footer class="ledger" id="ledger" aria-live="off"></footer>
 </main>
 
-<footer class="ledger" id="ledger" aria-live="off"></footer>
 
 <!-- live camera with coin guide -->
 <div class="cam" id="cam" hidden>

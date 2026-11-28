@@ -5,7 +5,7 @@ import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART 
 import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
 import { loadTiny, classifyTiny, tinyState, prefetchTiny } from './tiny.js';
 import { buildListing, makeReceipt, encodeReceipt, decodeReceipt, codeOf, sha256, toCSV, compareToReceipt } from './listing.js';
-import { LANGS, t, getLang, setLang, say, cue, icon, verdictHTML, setVoice, voiceEnabled, calm, countUp, replay } from './ui.js';
+import { LANGS, t, getLang, setLang, say, cue, icon, verdictHTML, setVoice, voiceEnabled, calm, replay } from './ui.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -110,14 +110,14 @@ function drawShot(n, photo, m, animate = true) {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.classList.remove('go'); svg.innerHTML = '';
   if (!m?.ok) return;
   const o = m.overlay, u = 1 / fitScale(canvas);   // one unit = one screen pixel
-  const boxes = [];
+  const boxes = [], tags = [];
   const tag = (text, x, y, cls, d) => { const fs = 11.5 * u, w = tagWidth(text, fs) + 12 * u, h = 20 * u;
     x = clamp(x, w / 2 + 3 * u, W - w / 2 - 3 * u); y = clamp(y, h / 2 + 3 * u, H - h / 2 - 3 * u);
     // labels never sit on each other: a later one steps down (or up, at the bottom edge) until it is clear
     const hits = () => boxes.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 2 * u && Math.abs(q.y - y) < (q.h + h) / 2 + 2 * u);
     for (let i = 0, dir = y + 3 * h > H ? -1 : 1; i < 8 && hits(); i++) y = clamp(y + dir * (h + 3 * u), h / 2 + 3 * u, H - h / 2 - 3 * u);
     boxes.push({ x, y, w, h });
-    return `<g transform="translate(${f1(x)} ${f1(y)})"><g class="tag ${cls}" style="--d:${d}s"><rect x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(4 * u)}"/><text font-size="${f1(fs)}">${esc(text)}</text></g></g>`; };
+    tags.push(`<g transform="translate(${f1(x)} ${f1(y)})"><g class="tag ${cls}" style="--d:${d}s"><rect x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(4 * u)}"/><text font-size="${f1(fs)}">${esc(text)}</text></g></g>`); return ''; };
   const p = o.product; let d = `M${f1(p[0])} ${f1(p[1])}`; for (let i = 2; i < p.length; i += 2) d += `L${f1(p[i])} ${f1(p[i + 1])}`; d += 'Z';
   let h = `<path class="dimmer" fill-rule="evenodd" d="M0 0H${W}V${H}H0Z${d}"/><path class="ol0" d="${d}" stroke-width="${f1(5 * u)}"/><path class="ol" pathLength="1" d="${d}" stroke-width="${f1(2.5 * u)}"/>`;
   const c = o.coin, coin = COINS[$(n === 1 ? '#coinSel' : '#coinSel2')?.value] || COINS.inr10;
@@ -145,7 +145,7 @@ function drawShot(n, photo, m, animate = true) {
     h += tag(`${Math.max(Lc, Wc)} cm`, (a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, '', 0.75);
     h += tag(`${Math.min(Lc, Wc)} cm`, (b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, '', 0.88);
   }
-  svg.innerHTML = h; if (animate) replay(svg);
+  svg.innerHTML = h + tags.join(''); if (animate) replay(svg);
 }
 const rgbCss = (m) => `rgb(${m.colour_rgb.join(',')})`;
 function measureChips(m) {
@@ -167,12 +167,12 @@ function chipsFor(m) {
   const fam = colourFamily(m.colour_lab), cells = measureChips(m);
   const cell = ([, v, l], i) => { const inch = l.includes('"'), lab = inch ? t('size') : (l.replace(/ ?cm$/, '').replace(/\s*\(.*\)/, '') || t('measured'));
     return `<div class="cell" style="--d:${(i * 0.07).toFixed(2)}s"><span class="lbl">${esc(lab)}</span><b>${esc(v)}</b><small>${inch ? esc(l.split(' ')[0]) : 'cm'}</small></div>`; };
-  return cells.map(cell).join('') + `<div class="foot"><span class="swatch" style="background:${rgbCss(m)}"></span><span>${esc(getLang() === 'hi' ? COLOUR_HI[fam] : fam)}</span><span>·</span><span>${m.tilt_deg}° ${esc(t('tiltfixed'))}</span><span class="ok">±${m.err_pct}%</span></div>`;
+  return cells.map(cell).join('') + `<div class="foot"><span class="swatch" style="background:${rgbCss(m)}"></span><span>${esc(getLang() === 'hi' ? COLOUR_HI[fam] : fam)}</span><span>·</span><span>${m.tilt_deg}° ${esc(t('tiltfixed'))}</span><span>·</span><span class="ok">±${m.err_pct}%</span></div>`;
 }
 function showChips(el, m, animate = true, footOnly = false) {
   el.style.setProperty('--n', measureChips(m).length); el.innerHTML = chipsFor(m);
   if (footOnly) $$('.cell', el).forEach((c) => c.remove());   // buyer side: the comparison rows already carry the numbers
-  if (animate) { replay(el); $$('.cell b', el).forEach((b) => countUp(b)); }
+  if (animate) replay(el);
 }
 
 // ---------------- SELL: state + steps ----------------
@@ -266,7 +266,7 @@ async function runMeasure(src, gravity = null) {
   S.v = null; S.receipt = null; S.listing = null; S.m = null; $('#peelOut').hidden = true;
   $('#st1').classList.add('has-photo'); $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = ''; $('#kinds').hidden = true;
   $('#next1').disabled = true; $('#peelBtn').disabled = true; $('#ov1').classList.remove('tapcoin');
-  drawShot(1, S.photo, null); shot.classList.add('busy'); markDone();
+  drawShot(1, S.photo, null); shot.classList.add('busy'); shot.style.setProperty('--h', `${Math.max(40, $('#ov1').clientHeight - 2)}px`); markDone();
   if (src && booted) { const y = $('#dots').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
   let m;
   try {
@@ -358,7 +358,7 @@ function renderClaims(before, first) {
   $('#verdict3').innerHTML = verdictHTML(lv, lv === 'ok' ? t('ok') : lv === 'warn' ? t('warn') : t('bad'), nBad ? `${nBad} claim${nBad > 1 ? 's' : ''} ${nBad > 1 ? 'do' : 'does'} not match the photo` : 'Every claim matches the photo');
   if (!first) $('#verdict3 .verdict').classList.remove('stampin');
   const meter = $('#meter'); meter.dataset.lv = v.level; $('#meter .needle').style.setProperty('--p', `${v.score}%`);
-  $('#riskNum').textContent = v.score; $('#riskLvl').textContent = v.level; if (first) countUp($('#riskNum'), 800);
+  $('#riskNum').textContent = v.score; $('#riskLvl').textContent = v.level.toLowerCase();
   const flagBy = Object.fromEntries(v.flags.map((f) => [f.id, f]));
   const rows = [];
   const row = (ic, said, found, f, swatch, ids) => rows.push({ ic, said, found, f, swatch, ids });
@@ -391,8 +391,7 @@ function renderListing(fresh = false) {
     ...(L.material ? [['fabric', esc(L.material)]] : []),
   ];
   const sizes = L.sizeChart ? `<div class="sizes">${L.sizeChart.map((s) => `<span class="${s.you ? 'you' : ''}">${s.size}<small>${s.flat_cm}</small></span>`).join('')}</div>` : '';
-  const coinName = esc(COINS[$('#coinSel').value].label.replace(/ \(.*\)/, '').toUpperCase());
-  $('#listingOut').innerHTML = `<div class="pcard"><div class="pimg"><img src="${S.cropUrl}" alt="">${R ? `<div class="stamp${fresh ? ' thunk' : ''}"><div>MEASURED<b>${esc(R.code)}</b>${coinName}</div></div>` : ''}</div>
+  $('#listingOut').innerHTML = `<div class="pcard"><div class="pimg"><img src="${S.cropUrl}" alt="">${R ? `<div class="stamp${fresh ? ' thunk' : ''}">Measured <b>${esc(R.code)}</b></div>` : ''}</div>
     <div class="pbody"><h3>${esc(L.titleEn)}</h3>${getLang() === 'hi' ? `<div class="hi">${esc(L.titleHi)}</div>` : ''}${L.price ? `<div class="price">₹${esc(L.price)}</div>` : ''}
     <div class="facts">${facts.map(([ic, txt, sw]) => `<div class="fact">${sw ? `<span class="swatch" style="background:${sw}"></span>` : icon(ic)}<span>${txt}</span></div>`).join('')}</div>${sizes}</div></div>
     ${R ? `<div class="proof${fresh ? ' unroll' : ''}"><div class="qr" id="qr"></div><div class="pt"><span class="lbl">Proof of Measure</span><div class="code">${esc(R.code)}</div><a href="${productLink()}" target="_blank" rel="noopener">Buyer page ↗</a></div></div>` : ''}
@@ -539,7 +538,7 @@ function closeCamera() { stream?.getTracks().forEach((tr) => tr.stop()); stream 
 
 function ledger() {
   const s = S.t, ms = (x) => (x == null ? '—' : `${x} ms`);
-  $('#ledger').innerHTML = `<span>measure <b>${ms(s.measure)}</b></span><span>AI <b>${ms(s.peel)}</b></span><span>server <b>0</b></span><span class="z">cost <b>₹0.00</b></span>`;
+  $('#ledger').innerHTML = `<span>Measured in <b>${ms(s.measure)}</b></span><span>AI check <b>${ms(s.peel)}</b> on this phone</span><span><b>0</b> server calls</span><span><b>₹0.00</b> per listing</span>`;
 }
 
 // ---------------- BUYER: product, Fit Twin, Doorstep ----------------
@@ -583,7 +582,7 @@ async function showBuyer(mode, enc) {
 async function renderProduct(r) {
   const ok = (await codeOf(r)) === r.code;
   const svg = silhouetteSVG([{ o: r.o, colour: '#171a3d', fill: `lab(${+r.col[0]}% ${+r.col[1]} ${+r.col[2]})` }]);
-  $('#productCard').innerHTML = `<div class="pcard"><div class="pimg">${svg}<div class="stamp"><div>MEASURED<b>${esc(r.code)}</b>${esc((r.c || '₹10 coin').replace(/ \(.*\)/, '').toUpperCase())}</div></div></div>
+  $('#productCard').innerHTML = `<div class="pcard"><div class="pimg">${svg}<div class="stamp">Measured <b>${esc(r.code)}</b></div></div>
     <div class="pbody"><h3>${esc(r.ti)}</h3>${getLang() === 'hi' && r.th ? `<div class="hi">${esc(r.th)}</div>` : ''}${r.p ? `<div class="price">₹${esc(r.p)}</div>` : ''}
     <div class="facts"><div class="fact">${icon('ruler')}<span>${r.g ? `<b>${esc(r.B)}</b> cm chest · <b>${esc(r.GL)}</b> cm` : `<b>${esc(r.L)} × ${esc(r.W)}</b> cm`}</span></div>${r.s ? `<div class="fact">${icon('shirt')}<span>Size <b>${esc(r.s)}</b></span></div>` : ''}${r.mat ? `<div class="fact">${icon('fabric')}<span>${esc(r.mat)}</span></div>` : ''}</div>
     <span class="verify ${ok ? 'ok' : 'bad'}">${ok ? '✓ Proof of Measure intact' : '✕ numbers were changed after measuring'}</span></div></div>`;
@@ -611,7 +610,7 @@ async function runBuyer(src, gravity = null) {
   let ph; try { ph = await loadPhoto(src); } catch (e) { console.warn('photo not readable', e); toast(t('badphoto')); cue('bad'); return; }
   const g = gravity || await sampleSensor(src); if (tok !== buyerTok) return;
   $('#buyerTool').classList.add('has-photo'); $('#stage2').hidden = false; $('#gate2').innerHTML = ''; $('#bChips').innerHTML = ''; $('#bResult').innerHTML = ''; B.last = null;
-  drawShot(2, ph.canvas, null); shot.classList.add('busy');
+  drawShot(2, ph.canvas, null); shot.classList.add('busy'); shot.style.setProperty('--h', `${Math.max(40, $('#ov2').clientHeight - 2)}px`);
   { const y = $('#buyerTool').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
   let m;
   try { const { cv } = await getCv(); await paintTick(); if (tok !== buyerTok) return;
@@ -636,7 +635,7 @@ function renderBuyerResult(first) {
     <div class="cmp go">${cmp.rows.map((x, i) => `<div class="${rowCls(x, i)}" style="--d:${(0.15 + i * 0.08).toFixed(2)}s"><span class="lbl">${esc(x.k)}</span><b>${x.diff > 0 ? '+' : ''}${x.diff} cm</b><small>${x.listed} → ${x.now}</small></div>`).join('')}</div>
     <div class="sil-wrap go" style="--d:.3s"><div class="legend"><span><i></i>${esc(t('listed'))}</span><span><i class="b"></i>${esc(t(door ? 'delivered' : 'yours'))}</span>${door ? `<span>tolerance ±${cmp.tol}%</span>` : ''}</div>${svg}</div>`;
   if (!first) { $('#bResult .verdict').classList.remove('stampin'); $$('#bResult .go').forEach((e) => e.classList.remove('go')); return; }
-  $$('#bResult .cmp b').forEach((b) => countUp(b)); cue(lv); say(head);
+  cue(lv); say(head);
 }
 function outlineMm(m) { if (m.outline_mm) return m.outline_mm; const p = m.overlay.product, s = m.px_per_mm, pts = []; const step = Math.max(1, Math.floor(p.length / 2 / 48)); for (let i = 0; i < p.length; i += 2 * step) pts.push([p[i] / s, p[i + 1] / s]); return pts; }
 $('#buyerIn').addEventListener('change', (e) => { if (e.target.files[0]) runBuyer(e.target.files[0]); e.target.value = ''; });
