@@ -9,10 +9,9 @@ export function loadTiny(cv) {
   if (net) return Promise.resolve(true);
   loading = loading || (async () => {
     tinyState.status = 'loading'; const t0 = performance.now();
-    const [mj, buf] = await Promise.all([
-      fetch(new URL('./tiny.json', import.meta.url)).then((r) => { if (!r.ok) throw new Error('tiny.json'); return r.json(); }),
-      fetch(new URL('./tiny.onnx', import.meta.url)).then((r) => { if (!r.ok) throw new Error('tiny.onnx'); return r.arrayBuffer(); }),
-    ]);
+    const mj = await fetch(new URL('./tiny.json', import.meta.url)).then((r) => { if (!r.ok) throw new Error('tiny.json'); return r.json(); });
+    // the weights file name lives in tiny.json, so a host that won't serve .onnx can carry the same bytes under another name
+    const buf = await fetch(new URL('./' + (mj.file || 'tiny.onnx'), import.meta.url)).then((r) => { if (!r.ok) throw new Error('tiny weights'); return r.arrayBuffer(); });
     meta = mj; tinyState.bytes = buf.byteLength;
     try { cv.FS_unlink('/tiny.onnx'); } catch (_) { /* first load */ }
     cv.FS_createDataFile('/', 'tiny.onnx', new Uint8Array(buf), true, false, false);

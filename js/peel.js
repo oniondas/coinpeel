@@ -31,7 +31,7 @@ export const peelState = { status: 'idle', progress: 0, ms: null, backend: null 
 let loading = null; const listeners = new Set();
 export function loadPeel(onProgress) {
   if (onProgress) listeners.add(onProgress);
-  if (vision) return Promise.resolve(true);
+  if (peelState.status === 'ready') return Promise.resolve(true); // not just `vision`: labels and head load after it
   loading = loading || doLoad((p, f) => listeners.forEach((fn) => fn(p, f))).catch((e) => { loading = null; peelState.status = 'idle'; throw e; });
   return loading;
 }
