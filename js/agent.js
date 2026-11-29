@@ -5,8 +5,10 @@
 // our outline drawn on the photo: right, or what is off) -> FIX (measure again from its corrected box) -> CHECK.
 // A photo that is already right stops after the first look. No key, offline, or any error: the on-device result stands.
 
-// proxy: our free Cloudflare Worker that holds a key (tools/proxy/worker.js), so anyone can try agent mode without one.
-export const AGENT = { model: 'gemini-3.1-flash-lite', inrPerUsd: 88, side: 768, proxy: '' };
+// proxy: our serverless function that holds a key (api/agent.js on Vercel), so anyone can try agent mode without one.
+// Same origin on coinpeel.bigdas.com; the GitHub/githack mirrors call it across origins (CORS allowlist).
+const ONVERCEL = typeof location !== 'undefined' && /(^|\.)bigdas\.com$|\.vercel\.app$/.test(location.hostname);
+export const AGENT = { model: 'gemini-3.1-flash-lite', inrPerUsd: 88, side: 768, proxy: ONVERCEL ? '/api/agent' : (typeof location !== 'undefined' && /^(raw\.githack\.com|oniondas\.github\.io|localhost)$/.test(location.hostname) ? 'https://coinpeel.bigdas.com/api/agent' : '') };
 // Fast: 3.1 Flash-Lite (published prices; in a 29 Nov bench on real photos: 2.2 s, well-formed points every run,
 // where 3.5 Flash-Lite often returned a point as a box). Precise: Google's embodied-reasoning model, built for pointing and boxes in
 // 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
