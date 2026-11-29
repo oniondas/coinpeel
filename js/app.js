@@ -1,5 +1,5 @@
 // CoinPeel v2 app: Sell (4 picture steps) · Fit Twin · Doorstep. Everything runs in the browser.
-import { AGENT, agentConf, setAgentConf, demoReplies, agentLook, agentCheck, agentPlan, checkPlan, addCost, smallJpeg, overlayJpeg, toN, MODELS } from './agent.js';
+import { orKey, orSignIn, orSignOut, orFinish, AGENT, agentConf, setAgentConf, demoReplies, agentLook, agentCheck, agentPlan, checkPlan, addCost, smallJpeg, overlayJpeg, toN, MODELS } from './agent.js';
 import { measure, COINS, combineBurst, thicknessFix } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
@@ -395,9 +395,19 @@ async function drawTop() {
 // Agent mode (off by default; see agent.js). After our own reading, a vision model looks once and, where it sees a
 // different coin, outline or item type, our math measures again from its box, coin and tap point (the hand-fix path).
 let agentFor = -1;
-function agentPaint() { const c = agentConf(); $('#agBtn').setAttribute('aria-pressed', String(c.on)); $('#agVia').textContent = t(`ag_via_${c.via}`); }
+const OR_OPTS = [['google/gemma-4-31b-it:free', 'Gemma 4 31B (free, OpenRouter)'], ['nvidia/nemotron-3.5-super-vl:free', 'Nemotron 3.5 Super VL (free, OpenRouter)']];
+function agentPaint() {
+  const c = agentConf(), or = !!orKey(); $('#agBtn').setAttribute('aria-pressed', String(c.on)); $('#agVia').textContent = t(`ag_via_${c.via}`);
+  $('#orBtn').textContent = or ? t('ag_or_out') : t('ag_or_in'); $('#agKeyRow').hidden = or;
+  const sel = $('#agModel'); sel.querySelectorAll('option[data-or]').forEach((o) => o.remove());
+  sel.querySelectorAll('option').forEach((o) => (o.hidden = or));
+  if (or) for (const [v, l] of OR_OPTS) { const o = document.createElement('option'); o.value = v; o.textContent = l; o.dataset.or = '1'; sel.append(o); }
+}
 function initAgent() {
   const panel = $('#agPanel'), c0 = agentConf(); agentPaint();
+  $('#orBtn').onclick = () => { if (orKey()) { orSignOut(); agentPaint(); $('#agModel').value = agentConf().model; toast(t('ag_or_bye')); } else orSignIn().catch(() => toast('OpenRouter sign-in failed')); };
+  // back from openrouter.ai with ?code=...: swap it for the seller's key, then show the panel signed in
+  orFinish().then((ok) => { if (!ok) return; agentPaint(); toast(t('ag_or_ok')); panel.hidden = false; $('#agOn').checked = true; $('#agModel').value = agentConf().model; }).catch(() => toast('OpenRouter sign-in failed'));
   $('#agBtn').onclick = () => { const open = panel.hidden; panel.hidden = !open; $('#agBtn').setAttribute('aria-expanded', String(open));
     if (open) { const c = agentConf(); $('#agOn').checked = c.on; $('#agKey').value = c.key; $('#agModel').value = c.model; } };
   $('#agSave').onclick = () => { const key = $('#agKey').value.trim(); setAgentConf({ on: $('#agOn').checked, key, model: $('#agModel').value.trim() || c0.model });
@@ -865,7 +875,7 @@ function closeCamera() { stream?.getTracks().forEach((tr) => tr.stop()); stream 
 function ledger() {
   const s = S.t, ms = (x) => (x == null ? '—' : `${x} ms`);
   const ag = S.m?.agent, saved = S.m?.cached ? ' (saved run on this sample)' : '';
-  $('#ledger').innerHTML = `<span>Measured in <b>${ms(s.measure)}</b>${saved}</span><span>AI check <b>${ms(s.peel)}</b> on this phone</span><span><b>${ag?.calls || 0}</b> server calls${ag ? ' (Claude Haiku agent)' : ''}</span><span><b>₹${(ag?.inr || 0).toFixed(2)}</b> per listing</span>`;
+  $('#ledger').innerHTML = `<span>Measured in <b>${ms(s.measure)}</b>${saved}</span><span>AI check <b>${ms(s.peel)}</b> on this phone</span><span><b>${ag?.calls || 0}</b> server calls${ag ? ` (agent: ${esc(String(ag.model).split('/').pop().replace(':free', ''))})` : ''}</span><span><b>₹${(ag?.inr || 0).toFixed(2)}</b> per listing</span>`;
 }
 
 // ---------------- BUYER: product, Fit Twin, Doorstep ----------------

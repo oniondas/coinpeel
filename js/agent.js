@@ -12,7 +12,7 @@ export const AGENT = { model: 'gemini-3.1-flash-lite', check: false, inrPerUsd: 
 // Fast: 3.1 Flash-Lite (published prices; in a 29 Nov bench on real photos: 2.2 s, well-formed points every run,
 // where 3.5 Flash-Lite often returned a point as a box). Precise: Google's embodied-reasoning model, built for pointing and boxes in
 // 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
-export const MODELS = { 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'claude-haiku-5-5-think': { usdIn: 0.10, usdOut: 0.50, tag: 'default' }, 'claude-haiku-5-5': { usdIn: 0.10, usdOut: 0.50 }, 'claude-sonnet-5-5': { usdIn: 2, usdOut: 10 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
+export const MODELS = { 'google/gemma-4-31b-it:free': { free: true, or: true }, 'nvidia/nemotron-3.5-super-vl:free': { free: true, or: true }, 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'claude-haiku-5-5-think': { usdIn: 0.10, usdOut: 0.50, tag: 'default' }, 'claude-haiku-5-5': { usdIn: 0.10, usdOut: 0.50 }, 'claude-sonnet-5-5': { usdIn: 2, usdOut: 10 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
 // Recorded real answers for the bundled sample photos, keyed by the photo's SHA-256 (js/agent_demo.json).
 let demo = null;
 export async function demoReplies(hash) { try { demo = demo || await (await fetch(new URL('./agent_demo.json', import.meta.url))).json(); } catch (_) { demo = {}; } return demo[hash]?.replies || null; }
@@ -23,7 +23,9 @@ const KEY = 'cp_agent', TYPES = ['top', 'bottom', 'bent', 'flat', 'round', 'rect
 export function agentConf() {
   let c = {}; try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { /* private mode */ }
   // Claude runs only through our proxy; a seller's own Gemini key switches the model to Gemini
-  let model = MODELS[c.model] ? c.model : AGENT.model; if (c.key && model.startsWith('claude-')) model = 'gemini-3.1-flash-lite';
+  // Signed in with OpenRouter: the seller's own OpenRouter key (free models), straight from the phone
+  const or = orKey(); if (or) { const m = MODELS[c.model]?.or ? c.model : OR_DEFAULT; return { on: c.on !== false, key: '', orKey: or, via: 'openrouter', proxy: '', model: m }; }
+  let model = MODELS[c.model] && !MODELS[c.model].or ? c.model : AGENT.model; if (c.key && model.startsWith('claude-')) model = 'gemini-3.1-flash-lite';
   const key = model.startsWith('claude-') ? '' : c.key || '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
   return { on: c.on !== false, key, via, proxy: key ? '' : AGENT.proxy, model };
 }
@@ -117,6 +119,7 @@ export function addCost(a, b) {
 
 export function costOf(usage, model = AGENT.model) {
   const i = usage?.promptTokenCount || 0, o = (usage?.candidatesTokenCount || 0) + (usage?.thoughtsTokenCount || 0), p = MODELS[model];
+  if (p?.free) return { tokens_in: i, tokens_out: o, usd: 0, inr: 0 };
   if (!p?.usdIn) return { tokens_in: i, tokens_out: o, usd: null, inr: null };
   const usd = i * p.usdIn / 1e6 + o * p.usdOut / 1e6;
   return { tokens_in: i, tokens_out: o, usd: +usd.toFixed(5), inr: +(usd * AGENT.inrPerUsd).toFixed(2) };
@@ -152,6 +155,7 @@ async function replay(conf, t0) {
 }
 async function callGemini(b64, prompt, conf, fetchFn) {
   const t0 = performance.now(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000); conf._n = (conf._n || 0) + 1;
+  if (conf.orKey) { try { return await callOpenRouter(b64, prompt, conf, fetchFn, ctl, t0); } catch (e) { return { error: e.name === 'AbortError' ? 'timeout' : 'offline', ms: Math.round(performance.now() - t0) }; } finally { clearTimeout(timer); } }
   if (!conf.key && !conf.proxy) { clearTimeout(timer); return (await replay(conf, t0)) || { error: 'no key', ms: 0 }; }
   try {
     const url = conf.key ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(conf.model)}:generateContent` : `${conf.proxy}?model=${encodeURIComponent(conf.model)}`;
@@ -166,4 +170,34 @@ async function callGemini(b64, prompt, conf, fetchFn) {
     const j = await r.json(), text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
     return { look: parseLook(text), cost: costOf(j?.usageMetadata, conf.model), ms: Math.round(performance.now() - t0) };
   } catch (e) { return (!conf.key && (await replay(conf, t0))) || { error: e.name === 'AbortError' ? 'timeout' : 'offline', ms: Math.round(performance.now() - t0) }; } finally { clearTimeout(timer); }
+}
+
+// ---------------- OpenRouter: sign in (OAuth PKCE), no key to paste ----------------
+// The seller taps "Sign in with OpenRouter", approves on openrouter.ai, and comes back with a key of their own (their
+// account, their free-model quota). The key stays in this browser. Free vision models only, so the call costs nothing.
+const ORK = 'cp_or_key', OR_DEFAULT = 'google/gemma-4-31b-it:free';
+export function orKey() { try { return localStorage.getItem(ORK) || ''; } catch (_) { return ''; } }
+export function orSignOut() { try { localStorage.removeItem(ORK); } catch (_) { /* fine */ } }
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export async function orSignIn() {
+  const v = b64url(crypto.getRandomValues(new Uint8Array(32))), ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  sessionStorage.setItem('cp_or_v', v);
+  const back = location.origin + location.pathname;
+  location.href = `https://openrouter.ai/auth?callback_url=${encodeURIComponent(back)}&code_challenge=${ch}&code_challenge_method=S256`;
+}
+// On the way back: ?code=... becomes a key, then the address bar is cleaned
+export async function orFinish() {
+  const u = new URL(location.href), code = u.searchParams.get('code'), v = sessionStorage.getItem('cp_or_v'); if (!code || !v) return false;
+  u.searchParams.delete('code'); history.replaceState(null, '', u.pathname + u.search + u.hash); sessionStorage.removeItem('cp_or_v');
+  const r = await fetch('https://openrouter.ai/api/v1/auth/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, code_verifier: v, code_challenge_method: 'S256' }) });
+  const j = await r.json().catch(() => ({})); if (!r.ok || !j.key) return false;
+  try { localStorage.setItem(ORK, j.key); } catch (_) { return false; } return true;
+}
+async function callOpenRouter(b64, prompt, conf, fetchFn, ctl, t0) {
+  const r = await fetchFn('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', signal: ctl.signal,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${conf.orKey}`, 'x-title': 'CoinPeel' },
+    body: JSON.stringify({ model: conf.model, temperature: 0, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } }, { type: 'text', text: prompt }] }] }) });
+  if (!r.ok) return { error: `HTTP ${r.status}`, ms: Math.round(performance.now() - t0) };
+  const j = await r.json(), text = j?.choices?.[0]?.message?.content || '';
+  return { look: parseLook(String(text).replace(/^[^{[]*/, '').replace(/[^}\]]*$/, '')), cost: costOf({ promptTokenCount: j?.usage?.prompt_tokens, candidatesTokenCount: j?.usage?.completion_tokens }, conf.model), ms: Math.round(performance.now() - t0) };
 }
