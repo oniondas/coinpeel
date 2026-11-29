@@ -12,7 +12,7 @@ Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), 
 4. Publish, then open **Doorstep**: the smaller kurta that was delivered is caught (−2.9 cm), the right one passes.
 
 - **Live prototype:** https://coinpeel.bigdas.com · https://coinpeel.vercel.app · mirror above
-- **Demo video:** see the submission link
+- **Demo video:** https://coinpeel.bigdas.com/media/CoinPeel_demo.mp4 · **Deck:** https://coinpeel.bigdas.com/media/CoinPeel_deck.pdf
 - **Agent mode (Look → Measure → Check → Fix):** Gemini 3.1 Flash-Lite finds the coin and the item, our code measures,
   then Gemini checks our outline drawn on the photo and our code fixes it if needed (at most 3 calls, about ₹0.05–0.15).
   **Judges, no key needed:** tap the **Busy sheet** sample (a real phone photo); the loop replays the real recorded Gemini
