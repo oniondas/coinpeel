@@ -421,7 +421,7 @@ async function agentSteer(m0) {
   let x = step(t('ag_look')), ours = oursOf(m0);
   const res = await agentLook(smallJpeg(S.photo), ours && { coin_box_2d: toN({ x0: ours.coin.cx - ours.coin.r, y0: ours.coin.cy - ours.coin.r, x1: ours.coin.cx + ours.coin.r, y1: ours.coin.cy + ours.coin.r }, W, H), item_box_2d: toN(ours.box, W, H), kind: m0.kind }, conf);
   if (stale() || S.m !== m0) return;
-  if (res.error || !res.look) { fin(x, 'bad'); toast(`${t('ag_off')} (${res.error || 'no answer'})`); return; }
+  if (res.error || !res.look) { steps.length = 0; trace(); $('#gate1').innerHTML = ''; toast(`${t('ag_off')} (${res.error || 'no answer'})`); return; }   // on-device result stands, quietly
   calls++; cost = addCost(cost, res.cost); fin(x, 'ok'); laid = res.look.laid_ok; if (res.replay) conf.used_replay = true;
   let plan = agentPlan(res.look, ours, m0, W, H);
   if (plan.action === 'retake') { S.m = { ...m0, agent: record(plan.why) }; head.html = verdictHTML('warn', t('retake'), esc(`${plan.why} · ${tail()}`)); trace(); say(plan.why); return; }
