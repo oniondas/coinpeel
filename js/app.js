@@ -996,7 +996,7 @@ $('#voiceBtn').onclick = () => { setVoice(!voiceEnabled()); paint(); };
 document.documentElement.lang = getLang();
 paint(); initSell(); route();
 // Warm up OpenCV while the seller frames the shot, then the 3 MB garment model (skipped when the phone asks to save data).
-getCv().catch(() => {});
-if (!(navigator.connection && navigator.connection.saveData)) prefetchTiny().catch(() => {});
+// The garment model waits until OpenCV is in: both downloading at once made OpenCV (the thing a first photo needs) ~2 s later on 3G.
+getCv().then(() => { if (!(navigator.connection && navigator.connection.saveData)) setTimeout(() => prefetchTiny().catch(() => {}), 1500); }).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 window.CoinPeel = { S, B };
