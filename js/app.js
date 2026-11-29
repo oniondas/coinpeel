@@ -19,7 +19,9 @@ const now = () => performance.now();
 const SAMPLES = [
   { file: 'samples/demo/scarf_trap.jpg', label: 'Stole', say: { en: 'Pure silk dupatta, 2 metres long, size XL, red, Rs 450', hi: 'यह शुद्ध रेशम का दुपट्टा है, दो मीटर लंबा, साइज़ XL, लाल रंग, 450 रुपये', bn: 'খাঁটি সিল্ক ওড়না, দুই মিটার লম্বা, সাইজ XL, লাল, ৪৫০ টাকা' } },
   { file: 'samples/demo/kurta_indigo.jpg', label: 'Kurta', say: 'Indigo cotton kurta, size L, 3 pieces, Rs 699' },
-  { file: 'samples/demo/busy_sheet.jpg', label: 'Busy sheet', say: 'Raspberry Pi case, black, 10 by 7 cm, Rs 499' },
+  { file: 'samples/demo/busy_sheet.jpg', label: 'Real: busy sheet', say: 'Raspberry Pi case, black, 10 by 7 cm, Rs 499' },
+  { file: 'samples/demo/tshirt_marble.jpg', label: 'Real: T-shirt', say: 'Cotton polo T-shirt, size M, Rs 399' },
+  { file: 'samples/demo/pibox_paper_b.jpg', label: 'Real: Pi case', say: 'Raspberry Pi case, black, 10 by 7 cm, Rs 499' },
   { file: 'samples/demo/book.jpg', label: 'Book', say: 'Hardcover book, 24 by 16 cm, ₹350' },
 ];
 const SAYINGS = {
@@ -874,7 +876,7 @@ function closeCamera() { stream?.getTracks().forEach((tr) => tr.stop()); stream 
 
 function ledger() {
   const s = S.t, ms = (x) => (x == null ? '—' : `${x} ms`);
-  const ag = S.m?.agent, saved = S.m?.cached ? ' (saved run on this sample)' : '';
+  const ag = S.m?.agent, saved = S.m?.cached ? ' (saved agent-checked run on this sample)' : '';
   $('#ledger').innerHTML = `<span>Measured in <b>${ms(s.measure)}</b>${saved}</span><span>AI check <b>${ms(s.peel)}</b> on this phone</span><span><b>${ag?.calls || 0}</b> server calls${ag ? ` (agent: ${esc(String(ag.model).split('/').pop().replace(':free', ''))})` : ''}</span><span><b>₹${(ag?.inr || 0).toFixed(2)}</b> per listing</span>`;
 }
 
