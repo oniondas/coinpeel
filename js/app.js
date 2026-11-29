@@ -356,7 +356,23 @@ async function addThickPhoto(file) {
   drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, true); $('#thickBtn').hidden = true; cue('ok');
   say(`${t('measured')}: ${Math.max(L, W)} × ${Math.min(L, W)} cm, ${t('height')} ${r.height_cm} cm`);
 }
+// AR check (phones with ARCore): a second ruler next to the coin. Hidden where immersive AR is not supported.
+let arOk = false;
+async function runAR() {
+  const m0 = S.m; if (!m0?.ok) return;
+  let ar = null;
+  try { const { arMeasure, arAgree } = await import('./ar.js'); const ui = $('#arUi'); ui.hidden = false;
+    ar = await arMeasure(ui, { a1: t('ar_a1'), a2: t('ar_a2'), b1: t('ar_b1'), b2: t('ar_b2'), len: t('len'), wid: t('wid') }); ui.hidden = true;
+    if (!ar || S.m !== m0) return;
+    const g = arAgree(m0, ar); S.m = { ...m0, ar: { ...ar, ok: g.ok },
+      flags: [...(m0.flags || []).filter((f) => f.id !== 'ar_mismatch'), ...(g.ok ? [] : [{ id: 'ar_mismatch', sev: 2, why: `AR reads ${ar.length_cm} × ${ar.width_cm} cm, the coin ${g.rows[0].coin} × ${g.rows[1].coin} cm. One of them is off: retake with the coin flat and fully visible.` }])] };
+    S.v = null; S.receipt = null; S.listing = null;
+    $('#gate1').innerHTML = verdictHTML(g.ok ? 'ok' : 'warn', g.ok ? t('aragree') : t('ardis'), esc(`AR ${ar.length_cm} × ${ar.width_cm} cm · coin ${g.rows[0].coin} × ${g.rows[1].coin} cm`)); cue(g.ok ? 'ok' : 'bad');
+  } catch (e) { console.warn('AR failed', e); $('#arUi').hidden = true; toast(t('camRetry')); }
+}
 function initAdjust() {
+  import('./ar.js').then((a) => a.arSupported()).then((ok) => { arOk = ok; if (ok && S.m?.ok) $('#arBtn').hidden = S.m.kind !== 'flat'; }).catch(() => {});
+  $('#arBtn').onclick = runAR;
   const svg = $('#adj1'); let drag = null;
   const pt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
   svg.addEventListener('pointerdown', (e) => {
@@ -447,7 +463,7 @@ function afterMeasure(m, marked, src = null) {
   }
   const cm = S.m.flags?.find((f) => f.id === 'coin_mismatch');
   $('#gate1').innerHTML = cm ? verdictHTML('warn', t('coinwrong'), esc(cm.why)) : '';
-  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick;
+  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick; $('#arBtn').hidden = !arOk || S.m.kind !== 'flat';
   const check = S.m.flags?.some((f) => f.id === 'check_outline');
   if (check && !S.adj?.on) adjSet(true, t('checkol'));
   else if (!marked && !S.adj?.on && fixesHere(S.m) >= 2) adjSet(true, t('learned'));
