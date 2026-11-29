@@ -22,7 +22,7 @@ export default async function handler(req) {
   if (req.method !== 'POST' || !okOrigin) return no(403, 'not allowed');
   // one or more keys (GEMINI_KEY, GEMINI_KEY_1..3): a key that is out of credit, rate-limited or failing hands over to the next
   const keys = ['GEMINI_KEY', 'GEMINI_KEY_1', 'GEMINI_KEY_2', 'GEMINI_KEY_3'].map((k) => process.env[k]).filter(Boolean);
-  if (!keys.length) return no(503, 'not configured');
+  if (!keys.length && !process.env.ANTHROPIC_KEY) return no(503, 'not configured');
   const model = new URL(req.url).searchParams.get('model');
   if (!MODELS.includes(model)) return no(400, 'model not allowed');
   const body = await req.text(); if (body.length > MAX_BYTES) return no(413, 'too large');
@@ -35,12 +35,17 @@ export default async function handler(req) {
   const today = new Date().toISOString().slice(0, 10); if (day !== today) { day = today; dayCount = 0; }
   if (++dayCount > PER_DAY) return no(429, 'daily cap');
   const clean = { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: parts[0].inline_data.data } }, { text: parts[1].text }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } };
-  if (model.startsWith('claude-')) return claude(model, parts[0].inline_data.data, parts[1].text, cors, no);
+  let model2 = model;
+  if (model.startsWith('claude-')) {   // Claude first; only if it fails does the same request go to Gemini (when keys exist)
+    const c = await claude(model, parts[0].inline_data.data, parts[1].text, cors, no);
+    if (c.status === 200 || !keys.length) return c;
+    model2 = 'gemini-3.1-flash-lite';
+  }
   // Order of attempts: the asked model on each working key, then a sibling model when Google says the model is busy.
   // A key that answered "no credit / not allowed" is skipped for 10 minutes, so one dead key never costs every call a round trip.
   const payload = JSON.stringify(clean), start = next++ % keys.length, now = Date.now(), t0 = now;
   const live = keys.map((_, i) => keys[(start + i) % keys.length]).filter((key) => !(dead.get(key) > now));
-  const order = []; for (const m of [model, ...(ALT[model] || [])]) for (const key of (live.length ? live : keys)) order.push([m, key]);
+  const order = []; for (const m of [model2, ...(ALT[model2] || [])]) for (const key of (live.length ? live : keys)) order.push([m, key]);
   let r = null, best = null; const gone = new Set();
   for (const [m, key] of order) {
     if (gone.has(m)) continue;

@@ -8,11 +8,11 @@
 // proxy: our serverless function that holds a key (api/agent.js on Vercel), so anyone can try agent mode without one.
 // Same origin on coinpeel.bigdas.com; the GitHub/githack mirrors call it across origins (CORS allowlist).
 const ONVERCEL = typeof location !== 'undefined' && /(^|\.)bigdas\.com$|\.vercel\.app$/.test(location.hostname);
-export const AGENT = { model: 'gemini-3.1-flash-lite', inrPerUsd: 88, side: 768, proxy: ONVERCEL ? '/api/agent' : (typeof location !== 'undefined' && /^(raw\.githack\.com|oniondas\.github\.io|localhost)$/.test(location.hostname) ? 'https://coinpeel.bigdas.com/api/agent' : '') };
+export const AGENT = { model: 'claude-haiku-5-5-think', inrPerUsd: 88, side: 768, proxy: ONVERCEL ? '/api/agent' : (typeof location !== 'undefined' && /^(raw\.githack\.com|oniondas\.github\.io|localhost)$/.test(location.hostname) ? 'https://coinpeel.bigdas.com/api/agent' : '') };
 // Fast: 3.1 Flash-Lite (published prices; in a 29 Nov bench on real photos: 2.2 s, well-formed points every run,
 // where 3.5 Flash-Lite often returned a point as a box). Precise: Google's embodied-reasoning model, built for pointing and boxes in
 // 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
-export const MODELS = { 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'claude-haiku-5-5': { usdIn: 0.10, usdOut: 0.50, tag: 'claude' }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
+export const MODELS = { 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'claude-haiku-5-5-think': { usdIn: 0.10, usdOut: 0.50, tag: 'default' }, 'claude-haiku-5-5': { usdIn: 0.10, usdOut: 0.50 }, 'claude-sonnet-5-5': { usdIn: 2, usdOut: 10 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
 // Recorded real answers for the bundled sample photos, keyed by the photo's SHA-256 (js/agent_demo.json).
 let demo = null;
 export async function demoReplies(hash) { try { demo = demo || await (await fetch(new URL('./agent_demo.json', import.meta.url))).json(); } catch (_) { demo = {}; } return demo[hash]?.replies || null; }
@@ -22,8 +22,9 @@ const KEY = 'cp_agent', TYPES = ['top', 'bottom', 'bent', 'flat', 'round', 'rect
 // real recorded Gemini answers. Turning it off is remembered.
 export function agentConf() {
   let c = {}; try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { /* private mode */ }
-  const model = MODELS[c.model] ? c.model : AGENT.model, claude = model.startsWith('claude-');   // Claude runs only through our proxy
-  const key = claude ? '' : c.key || '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
+  // Claude runs only through our proxy; a seller's own Gemini key switches the model to Gemini
+  let model = MODELS[c.model] ? c.model : AGENT.model; if (c.key && model.startsWith('claude-')) model = 'gemini-3.1-flash-lite';
+  const key = model.startsWith('claude-') ? '' : c.key || '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
   return { on: c.on !== false, key, via, proxy: key ? '' : AGENT.proxy, model };
 }
 export function setAgentConf(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (_) { /* private mode */ } }
