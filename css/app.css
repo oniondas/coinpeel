@@ -335,7 +335,7 @@ pre{background:var(--steel);border-radius:10px;padding:10px;overflow:auto}
 /* agent trace: Look → Measure → Check, one quiet line */
 .agtrace{list-style:none;display:flex;flex-wrap:wrap;gap:4px 0;margin:10px 0 0;padding:0;font-size:14px;color:var(--ink2)}
 .agtrace li{display:inline-flex;align-items:center;gap:6px}
-.agtrace li+li::before{content:'→';margin:0 8px;color:var(--mute)}
+.agtrace li+li::before{content:'→';margin:0 8px 0 2px;color:var(--mute);order:-2}
 .agtrace li::after{content:'';width:7px;height:7px;border-radius:50%;background:var(--mute);order:-1}
 .agtrace li.run::after{background:var(--brass)}
 .agtrace li.ok::after{background:#137a46}.agtrace li.fix::after{background:#b45309}.agtrace li.bad::after{background:#b42318}
