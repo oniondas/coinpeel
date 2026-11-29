@@ -118,16 +118,33 @@ canvas.tapcoin{cursor:crosshair}
 .readout .foot{flex-basis:100%;display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px;font-size:15px;color:var(--ink2)}
 .readout .foot .ok{color:var(--ok);font-weight:600}
 .swatch{width:15px;height:15px;border-radius:50%;flex:none;display:inline-block;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}
-.kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:20px;align-items:center}
-.kinds .lbl{width:100%;font:500 14px/1.2 var(--font);color:var(--mute);margin-bottom:4px}
-.kinds button{font:500 15.5px/1 var(--font);padding:9px 13px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink2);cursor:pointer;min-height:40px}
-.kinds button.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+.kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:22px}
+.kinds .lbl{grid-column:1/-1;font:500 14px/1.2 var(--font);color:var(--mute);margin-bottom:2px}
+.kinds button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;padding:10px 2px 8px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink2);cursor:pointer;font:500 12.5px/1.15 var(--font);text-align:center;min-height:76px;transition:border-color .15s,background .15s}
+.kinds button svg{width:34px;height:34px;flex:none}
+.kinds .sil{fill:var(--steel2);stroke:var(--ink2);stroke-width:1.6;stroke-linejoin:round}
+.kinds .auto{fill:none;stroke:var(--ink2);stroke-width:1.6;stroke-dasharray:3 3}
+.kinds button.on{border-color:var(--ink);color:var(--ink);font-weight:600;background:var(--steel)}
+.kinds button.on .sil{fill:var(--brass);stroke:var(--ink)}
+.kinds button .seen{position:absolute;top:5px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--brass)}
+@media (max-width:359px){.kinds{grid-template-columns:repeat(3,1fr)}}
+.adjrow{display:flex;justify-content:flex-start;margin-top:12px}
+.adjrow .btn{min-height:44px;font-size:15.5px;padding:8px 14px}
+.adjrow .btn[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.adjhint{margin:10px 0 0;font:500 15px/1.35 var(--font);color:var(--ink)}
+.shot .adj{position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:2}
+.adj .abox{fill:rgba(233,196,106,.06);stroke:#e9c46a;stroke-dasharray:none}
+.adj .acoin{fill:rgba(255,255,255,.08);stroke:#fff}
+.adj .h{fill:#fff;stroke:#111418;cursor:grab}
+.adj .h.c{fill:#e9c46a}
+.adj .hit{fill:transparent;stroke:none;cursor:grab}
+.adj .tapdot{fill:#e9c46a;stroke:#111418}
 .step.has-photo .lead{display:none}
 .step.has-photo .actions{margin-top:22px}
 .step.has-photo .actions .btn{min-height:48px;font-size:16px}
 .step.has-photo .actions .btn.primary{background:var(--bg);color:var(--ink);border-color:var(--line)}
 .step.has-photo.failed .actions .btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
-#next1{position:sticky;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:2}
+
 
 /* ---------- say ---------- */
 .micwrap{display:flex;align-items:center;gap:16px;margin:2px 0 16px}

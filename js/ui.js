@@ -14,7 +14,7 @@ export const T = {
     fit: 'क्या फिट होगा?', fitsay: 'अपनी सबसे सही कमीज़ फैलाओ, बगल में सिक्का रखो, फोटो लो।',
     door: 'सामान सही आया?', doorsay: 'आया हुआ सामान फैलाओ, बगल में सिक्का रखो, फोटो लो।',
     doorok: 'सही सामान आया है', doorbad: 'गलत सामान आया है। वापस करो।',
-    k_auto: 'अपने आप', k_top: 'टी-शर्ट / कुर्ता', k_bottom: 'शॉर्ट्स / पैंट', k_socks: 'मोज़े', k_flat: 'और कुछ', retake: 'फिर से फोटो लो', camera: 'फोटो लो', tapcoin: 'फोटो में सिक्के पर टैप करो', m_chest: 'छाती', m_foot: 'पंजा (एड़ी से अंगूठा)', m_cuff: 'ऊपर का हिस्सा', m_length: 'लंबाई', m_waist: 'कमर', m_leg: 'मोहरी', m_along: 'पूरी लंबाई', m_width: 'चौड़ाई', m_span: 'फैलाव', aslaid: 'cm, जैसा बिछा है (बाँहें फैलाओ)', camRetry: 'कैमरा नहीं खुला। फोटो लो दोबारा दबाओ, फ़ोन का कैमरा खुलेगा।', gallery: 'गैलरी', speak: 'बोलो', check: 'जाँचो', fixall: 'सब ठीक करो', publish: 'बेचो', next: 'आगे',
+    k_auto: 'अपने आप', k_top: 'टी-शर्ट / कुर्ता', k_bottom: 'शॉर्ट्स / पैंट', k_socks: 'मोज़े', k_flat: 'और कुछ', k_rect: 'चौकोर', k_round: 'गोल', adjust: 'खुद ठीक करो', adjusting: 'डिब्बे के कोने खींचो, गोला सिक्के पर रखो', markit: 'डिब्बा सामान के चारों ओर खींचो और गोला सिक्के पर रखो', done: 'हो गया', diam: 'व्यास', checkol: 'हरी लाइन देखो। गलत हो तो खुद ठीक करो।', marked: 'आपने निशान लगाया', retake: 'फिर से फोटो लो', camera: 'फोटो लो', tapcoin: 'फोटो में सिक्के पर टैप करो', m_chest: 'छाती', m_foot: 'पंजा (एड़ी से अंगूठा)', m_cuff: 'ऊपर का हिस्सा', m_length: 'लंबाई', m_waist: 'कमर', m_leg: 'मोहरी', m_along: 'पूरी लंबाई', m_width: 'चौड़ाई', m_span: 'फैलाव', aslaid: 'cm, जैसा बिछा है (बाँहें फैलाओ)', camRetry: 'कैमरा नहीं खुला। फोटो लो दोबारा दबाओ, फ़ोन का कैमरा खुलेगा।', gallery: 'गैलरी', speak: 'बोलो', check: 'जाँचो', fixall: 'सब ठीक करो', publish: 'बेचो', next: 'आगे',
     measured: 'नाप', said: 'आपने कहा', found: 'फोटो में', try: 'देखो कैसे', listening: 'सुन रहे हैं…', level: 'सीधा है, फोटो ले रहे हैं', photocheck: 'फोटो जाँच', almost: 'थोड़ा और सीधा रखो',
   },
   en: {
@@ -27,7 +27,7 @@ export const T = {
     fit: 'Will it fit?', fitsay: 'Lay your best-fitting shirt flat, put the coin next to it, take a photo.',
     door: 'Right item delivered?', doorsay: 'Lay the delivered item flat, put the coin next to it, take a photo.',
     doorok: 'The right item arrived', doorbad: 'Wrong item. Return it.',
-    k_auto: 'Auto', k_top: 'T-shirt / kurta', k_bottom: 'Shorts / pants', k_socks: 'Socks', k_flat: 'Other', retake: 'Take the photo again', camera: 'Take photo', tapcoin: 'Tap the coin in the photo', m_chest: 'Chest', m_foot: 'Foot (heel to toe)', m_cuff: 'Leg (cuff to heel)', m_length: 'Length', m_waist: 'Waist', m_leg: 'Leg opening', m_along: 'Length along', m_width: 'Width', m_span: 'Span', aslaid: 'cm as laid (spread the sleeves)', camRetry: 'Live camera was blocked. Tap Take photo again to use the phone camera.', gallery: 'Gallery', speak: 'Speak', check: 'Check', fixall: 'Fix all', publish: 'Sell', next: 'Next',
+    k_auto: 'Auto', k_top: 'T-shirt / kurta', k_bottom: 'Shorts / pants', k_socks: 'Socks', k_flat: 'Other', k_rect: 'Rectangle', k_round: 'Round', adjust: 'Adjust', adjusting: 'Drag the box corners to the item, and the circle onto the coin', markit: 'Drag the box around the item and the circle onto the coin', done: 'Done', diam: 'Diameter', checkol: 'Check the green outline. If it is off, adjust it.', marked: 'marked by you', retake: 'Take the photo again', camera: 'Take photo', tapcoin: 'Tap the coin in the photo', m_chest: 'Chest', m_foot: 'Foot (heel to toe)', m_cuff: 'Leg (cuff to heel)', m_length: 'Length', m_waist: 'Waist', m_leg: 'Leg opening', m_along: 'Length along', m_width: 'Width', m_span: 'Span', aslaid: 'cm as laid (spread the sleeves)', camRetry: 'Live camera was blocked. Tap Take photo again to use the phone camera.', gallery: 'Gallery', speak: 'Speak', check: 'Check', fixall: 'Fix all', publish: 'Sell', next: 'Next',
     measured: 'Measured', said: 'You said', found: 'Photo says', try: 'Show me', listening: 'Listening…', level: 'Level: taking the photo', photocheck: 'Photo check', almost: 'Hold it a little flatter',
   },
   bn: {
@@ -40,7 +40,7 @@ export const T = {
     fit: 'ফিট হবে?', fitsay: 'তোমার সবচেয়ে ঠিক জামাটা ছড়িয়ে রাখো, পাশে কয়েন রাখো, ছবি তোলো।',
     door: 'ঠিক জিনিস এসেছে?', doorsay: 'যে জিনিস এসেছে সেটা ছড়িয়ে রাখো, পাশে কয়েন রাখো, ছবি তোলো।',
     doorok: 'ঠিক জিনিস এসেছে', doorbad: 'ভুল জিনিস এসেছে। ফেরত দাও।',
-    k_auto: 'নিজে থেকে', k_top: 'টি-শার্ট / কুর্তা', k_bottom: 'শর্টস / প্যান্ট', k_socks: 'মোজা', k_flat: 'অন্য কিছু', retake: 'আবার ছবি তোলো', camera: 'ছবি তোলো', tapcoin: 'ছবিতে কয়েনের উপর টাচ করো', m_chest: 'বুক', m_foot: 'পা (গোড়ালি থেকে আঙুল)', m_cuff: 'উপরের অংশ', m_length: 'লম্বা', m_waist: 'কোমর', m_leg: 'পায়ের মুখ', m_along: 'পুরো লম্বা', m_width: 'চওড়া', m_span: 'ছড়ানো', aslaid: 'cm, যেমন পাতা (হাতা ছড়াও)', camRetry: 'ক্যামেরা খোলেনি। আবার ছবি তোলো চাপো, ফোনের ক্যামেরা খুলবে।', gallery: 'গ্যালারি', speak: 'বলো', check: 'যাচাই', fixall: 'সব ঠিক করো', publish: 'বিক্রি', next: 'এগিয়ে',
+    k_auto: 'নিজে থেকে', k_top: 'টি-শার্ট / কুর্তা', k_bottom: 'শর্টস / প্যান্ট', k_socks: 'মোজা', k_flat: 'অন্য কিছু', k_rect: 'আয়তাকার', k_round: 'গোল', adjust: 'নিজে ঠিক করো', adjusting: 'বাক্সের কোণ টেনে জিনিসে আনো, বৃত্ত কয়েনের উপর রাখো', markit: 'বাক্স জিনিসের চারপাশে টানো আর বৃত্ত কয়েনের উপর রাখো', done: 'হয়ে গেছে', diam: 'ব্যাস', checkol: 'সবুজ লাইন দেখো। ভুল হলে নিজে ঠিক করো।', marked: 'তুমি চিহ্ন দিয়েছ', retake: 'আবার ছবি তোলো', camera: 'ছবি তোলো', tapcoin: 'ছবিতে কয়েনের উপর টাচ করো', m_chest: 'বুক', m_foot: 'পা (গোড়ালি থেকে আঙুল)', m_cuff: 'উপরের অংশ', m_length: 'লম্বা', m_waist: 'কোমর', m_leg: 'পায়ের মুখ', m_along: 'পুরো লম্বা', m_width: 'চওড়া', m_span: 'ছড়ানো', aslaid: 'cm, যেমন পাতা (হাতা ছড়াও)', camRetry: 'ক্যামেরা খোলেনি। আবার ছবি তোলো চাপো, ফোনের ক্যামেরা খুলবে।', gallery: 'গ্যালারি', speak: 'বলো', check: 'যাচাই', fixall: 'সব ঠিক করো', publish: 'বিক্রি', next: 'এগিয়ে',
     measured: 'মাপ', said: 'তুমি বললে', found: 'ছবিতে', try: 'দেখাও', listening: 'শুনছি…', level: 'সোজা আছে, ছবি তোলা হচ্ছে', photocheck: 'ছবি যাচাই', almost: 'আরেকটু সোজা ধরো',
   },
 };
@@ -93,6 +93,7 @@ const P = {
   item: '<rect x="8" y="8" width="32" height="32" rx="6"/><path d="M8 18h32"/>',
   sound: '<path d="M8 19h7l10-8v26l-10-8H8z" class="f"/><path d="M31 18a9 9 0 010 12M35 13a16 16 0 010 22"/>',
   mute: '<path d="M8 19h7l10-8v26l-10-8H8z" class="f"/><path d="M32 19l10 10M42 19L32 29"/>',
+  adjust: '<path d="M8 16V8h8M40 16V8h-8M8 32v8h8M40 32v8h-8"/><circle cx="24" cy="24" r="5"/>',
   wand: '<path d="M8 40L30 18"/><path d="M34 6v6M31 9h6M40 16v4M38 18h4M26 6v3M24.5 7.5h3"/>',
   seal: '<circle cx="24" cy="22" r="14"/><path d="M17 22l5 5 9-10"/><path d="M16 33l-3 11 11-5 11 5-3-11"/>',
   retake: '<path d="M10 24a14 14 0 1 0 4-10"/><path d="M8 8v8h8"/>',

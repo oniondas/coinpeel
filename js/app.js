@@ -136,6 +136,14 @@ function drawShot(n, photo, m, animate = true) {
       const mid = l.path ? pts[Math.floor(pts.length * fr)] : [pts[0][0] + (pts[1][0] - pts[0][0]) * fr, pts[0][1] + (pts[1][1] - pts[0][1]) * fr];
       h += tag(`${t('m_' + l.name).replace(/\s*\(.*\)/, '')} ${l.cm} cm`, mid[0], mid[1] - 15 * u, l.name === 'span' ? 'k' : '', dl + 0.25);
     });
+  } else if (m.shape === 'round') {
+    // round: one circle through the outline's extent, one diameter
+    const r = o.box || o.rect, cx = r.reduce((t, q) => t + q[0], 0) / 4, cy = r.reduce((t, q) => t + q[1], 0) / 4;
+    const e01 = Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1]), e12 = Math.hypot(r[2][0] - r[1][0], r[2][1] - r[1][1]), rad = (e01 + e12) / 4;
+    const [Lc, Wc] = m.box_cm && o.box ? m.box_cm : [m.length_cm, m.width_cm];
+    h += `<circle class="bx" cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(rad)}" fill="none" stroke-width="${f1(1.6 * u)}" stroke-dasharray="${f1(6 * u)} ${f1(4 * u)}" style="--d:.6s"/>`;
+    h += `<path class="ml" pathLength="1" d="M${f1(cx - rad)} ${f1(cy)}H${f1(cx + rad)}" stroke-width="${f1(2.2 * u)}" style="--d:.6s"/>`;
+    h += tag(`⌀ ${((Lc + Wc) / 2).toFixed(1)} cm`, cx, cy - 15 * u, '', 0.75);
   } else {
     const r = o.box || o.rect;
     h += `<polygon class="bx" points="${r.map(([x, y]) => `${f1(x)},${f1(y)}`).join(' ')}" stroke-width="${f1(1.6 * u)}" stroke-dasharray="${f1(6 * u)} ${f1(4 * u)}" style="--d:.6s"/>`;
@@ -160,6 +168,7 @@ function measureChips(m) {
   if (m.kind === 'bent') return q.foot_cm ? [['ruler', `${q.foot_cm}`, t('m_foot') + ' cm'], ['ruler', `${q.leg_cm}`, t('m_cuff') + ' cm'], ['ruler', `${q.width_cm}`, t('m_width') + ' cm']]
     : [['ruler', `${q.along_cm}`, t('m_along') + ' cm'], ['ruler', `${q.width_cm}`, t('m_width') + ' cm']];
   const [L, W] = m.box_cm || [m.length_cm, m.width_cm];
+  if (m.shape === 'round') return [['ruler', `${((L + W) / 2).toFixed(1)}`, t('diam') + ' cm']];
   return [['ruler', `${Math.max(L, W)} × ${Math.min(L, W)}`, 'cm']];
 }
 // The readout: one cell per measurement, then the colour and how sure we are.
@@ -220,7 +229,7 @@ function initSell() {
   $('#next3').onclick = () => openStep(4);
   $('#cloudBtn').onclick = runCloud;
   try { $('#apiKey').value = localStorage.getItem('cp_key') || ''; } catch (_) { /* storage off */ }
-  renderSayings(); initMic(); initCamera(); ledger();
+  renderSayings(); initMic(); initCamera(); initAdjust(); ledger();
 }
 function stale() { if (!S.v && !S.receipt) return; S.v = null; S.receipt = null; S.listing = null; $('#peelOut').hidden = true; markDone(); ledger(); }
 // The five things a listing needs light up as the sentence mentions them (same parser the check uses).
@@ -244,12 +253,116 @@ function renderSayings() {
 
 // What is it? The outline guesses, the seller can say. Real flat-lay photos showed why: shorts with the legs touching
 // and a pair of socks side by side look like other things from the outline alone.
-const KINDS = [['', 'k_auto'], ['top', 'k_top'], ['bottom', 'k_bottom'], ['bent', 'k_socks'], ['flat', 'k_flat']];
+// "What is it?" as outlines a seller can tap without reading: three garment shapes and three plain shapes.
+const SIL = {
+  '': '<rect class="auto" x="9" y="9" width="30" height="30" rx="6"/><path class="sil" d="M24 15l2.6 6.4L33 24l-6.4 2.6L24 33l-2.6-6.4L15 24l6.4-2.6z"/>',
+  top: '<path class="sil" d="M18 7l-11 6 4 9 5-2.5V41h16V19.5l5 2.5 4-9-11-6c-1 3-3.5 4.5-6 4.5S19 10 18 7z"/>',
+  bottom: '<path class="sil" d="M12 8h24l4 31-12 1.5-4-18-4 18L8 39z"/>',
+  bent: '<path class="sil" d="M17 6h11v20l9 6c3 2 3 7-1 9-2 1-4 1-6 0L19 34c-2-1-2-3-2-5z"/>',
+  rect: '<rect class="sil" x="10" y="8" width="28" height="32" rx="2"/>',
+  round: '<circle class="sil" cx="24" cy="24" r="15"/>',
+  flat: '<path class="sil" d="M12 13c6-6 14-1 20-4 6-2 9 4 7 10-2 5 2 9-2 14-4 6-12 3-18 5-6 1-10-4-9-10 1-5-4-9 2-15z"/>',
+};
+const KINDS = [['', 'k_auto'], ['top', 'k_top'], ['bottom', 'k_bottom'], ['bent', 'k_socks'], ['rect', 'k_rect'], ['round', 'k_round'], ['flat', 'k_flat']];
+// rectangle and round are plain shapes to the measurement; round reads as one diameter
+const measKind = (k) => (k === 'rect' || k === 'round' ? 'flat' : k);
 function renderKinds() {
   const el = $('#kinds'); el.hidden = false;
-  el.innerHTML = `<span class="lbl">${esc(t('whatis'))}</span>` + KINDS.map(([k, l]) => `<button type="button" data-k="${k}" class="${(S.kind || '') === k ? 'on' : ''}" aria-pressed="${(S.kind || '') === k}">${t(l)}${!S.kind && k && S.m?.kind === k ? ' ✓' : ''}</button>`).join('');
-  $$('#kinds button').forEach((b) => (b.onclick = () => { S.kind = b.dataset.k || null; runMeasure(null, S.gravity); }));
+  const seen = !S.kind && S.m?.ok ? (S.m.kind === 'flat' ? 'flat' : S.m.kind) : null;
+  el.innerHTML = `<span class="lbl">${esc(t('whatis'))}</span>` + KINDS.map(([k, l]) => `<button type="button" data-k="${k}" class="${(S.kind || '') === k ? 'on' : ''}" aria-pressed="${(S.kind || '') === k}"><svg viewBox="0 0 48 48" aria-hidden="true">${SIL[k]}</svg><span>${t(l)}</span>${seen && k === seen ? `<i class="seen" title="${esc(t('k_auto'))}"></i>` : ''}</button>`).join('');
+  $$('#kinds button').forEach((b) => (b.onclick = () => { S.kind = b.dataset.k || null; S.adj?.on ? remeasureMarked() : runMeasure(null, S.gravity); }));
 }
+
+// ---------------- Adjust: the seller drags a box around the item and a circle onto the coin ----------------
+// Real-phone finding (29 Nov): on a busy bedsheet the outline merged with the print, and "retake" did not help. Now the
+// seller can mark it: the box and circle drive the measurement (the item is cut out inside the box), numbers update live.
+function adjInit(m) {
+  const W = S.img.width, H = S.img.height, o = m?.overlay;
+  let box, coin;
+  if (o?.product?.length) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < o.product.length; i += 2) { x0 = Math.min(x0, o.product[i]); x1 = Math.max(x1, o.product[i]); y0 = Math.min(y0, o.product[i + 1]); y1 = Math.max(y1, o.product[i + 1]); }
+    const p = 0.03 * Math.max(x1 - x0, y1 - y0); box = { x0: x0 - p, y0: y0 - p, x1: x1 + p, y1: y1 + p }; }
+  else box = { x0: W * 0.3, y0: H * 0.3, x1: W * 0.75, y1: H * 0.75 };
+  if (o?.coin) coin = { cx: o.coin.cx, cy: o.coin.cy, r: (o.coin.w + o.coin.h) / 4 };
+  else coin = { cx: W * 0.16, cy: H * 0.16, r: Math.min(W, H) * 0.045 };
+  const cl = (b) => ({ x0: clamp(b.x0, 0, W), y0: clamp(b.y0, 0, H), x1: clamp(b.x1, 0, W), y1: clamp(b.y1, 0, H) });
+  return { on: true, box: cl(box), coin, tap: null };
+}
+function adjDraw() {
+  const svg = $('#adj1'), a = S.adj; if (!a?.on || !S.img) { svg.setAttribute('hidden', ''); return; }
+  const W = S.img.width, H = S.img.height, u = 1 / fitScale($('#ov1')), b = a.box, c = a.coin, hr = 9 * u, hit = 24 * u;
+  svg.removeAttribute('hidden'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+  let h = `<rect class="abox" data-h="move" x="${f1(x0)}" y="${f1(y0)}" width="${f1(x1 - x0)}" height="${f1(y1 - y0)}" stroke-width="${f1(2 * u)}"/>`;
+  h += `<circle class="acoin" data-h="cmove" cx="${f1(c.cx)}" cy="${f1(c.cy)}" r="${f1(c.r)}" stroke-width="${f1(2 * u)}"/>`;
+  for (const [k, x, y] of [['tl', x0, y0], ['tr', x1, y0], ['bl', x0, y1], ['br', x1, y1]]) h += `<circle class="hit" data-h="${k}" cx="${f1(x)}" cy="${f1(y)}" r="${f1(hit)}"/><circle class="h" data-h="${k}" cx="${f1(x)}" cy="${f1(y)}" r="${f1(hr)}" stroke-width="${f1(1.5 * u)}"/>`;
+  h += `<circle class="hit" data-h="cr" cx="${f1(c.cx + c.r)}" cy="${f1(c.cy)}" r="${f1(hit)}"/><circle class="h c" data-h="cr" cx="${f1(c.cx + c.r)}" cy="${f1(c.cy)}" r="${f1(hr * 0.8)}" stroke-width="${f1(1.5 * u)}"/>`;
+  if (a.tap) h += `<circle class="tapdot" cx="${f1(a.tap.x)}" cy="${f1(a.tap.y)}" r="${f1(6 * u)}" stroke-width="${f1(1.5 * u)}"/>`;
+  svg.innerHTML = h;
+}
+// while dragging: the box itself, read with the coin circle (straight down, so an estimate until the cut-out lands)
+function adjLive() {
+  const a = S.adj, b = a.box, mm = COINS[$('#coinSel').value].mm, px = (2 * a.coin.r) / mm;
+  const w = Math.abs(b.x1 - b.x0) / px / 10, h = Math.abs(b.y1 - b.y0) / px / 10, L = Math.max(w, h), Wd = Math.min(w, h);
+  const v = S.kind === 'round' ? `${((L + Wd) / 2).toFixed(1)}` : `${L.toFixed(1)} × ${Wd.toFixed(1)}`;
+  $('#mChips').innerHTML = `<div class="cell"><span class="lbl">≈ ${esc(S.kind === 'round' ? t('diam') : t('measured'))}</span><b>${v}</b><small>cm</small></div>`;
+}
+function adjSet(on, why) {
+  if (on && !S.adj?.on) S.adj = adjInit(S.m);
+  if (!on && S.adj) S.adj.on = false;
+  $('#adjBtn').setAttribute('aria-pressed', String(!!on)); $('#adjLbl').textContent = on ? t('done') : t('adjust');
+  $('#adjHint').hidden = !on; if (on) $('#adjHint').textContent = why || t('adjusting');
+  $('#adjRow').hidden = false; adjDraw();
+}
+let adjTimer = 0, adjTok = 0;
+function remeasureMarked() { clearTimeout(adjTimer); adjTimer = setTimeout(runMarked, 260); }
+async function runMarked() {
+  if (!S.adj?.on || !S.img) return;
+  const tok = ++adjTok, shot = $('#shot1'); shot.classList.add('busy'); await paintTick();
+  const { cv } = await getCv(); if (tok !== adjTok) return;
+  const im = S.imgFull || S.img, k = im.width / S.img.width, a = S.adj, b = a.box;
+  let m;
+  try {
+    m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.kind ? { kind: measKind(S.kind) } : {}), ...(S.gravity ? { gravity: S.gravity } : {}),
+      box: { x0: Math.min(b.x0, b.x1) * k, y0: Math.min(b.y0, b.y1) * k, x1: Math.max(b.x0, b.x1) * k, y1: Math.max(b.y0, b.y1) * k },
+      coin: { cx: a.coin.cx * k, cy: a.coin.cy * k, r: a.coin.r * k }, ...(a.tap ? { tap: { x: a.tap.x * k, y: a.tap.y * k } } : {}) });
+  } catch (e) { m = { ok: false, gate: 'box', reason: 'Could not read the marked area. Draw the box again.' }; }
+  if (tok !== adjTok) return;
+  shot.classList.remove('busy'); afterMeasure(m, true);
+  // the circle follows the rim the measurement found, so the seller sees where the coin really is
+  if (m.ok && !m.coin_moved) { const c = m.overlay.coin, s = 1 / k; S.adj.coin = { cx: c.cx / m.overlay.scale * s, cy: c.cy / m.overlay.scale * s, r: (c.w + c.h) / 4 / m.overlay.scale * s }; }
+  adjDraw();
+}
+function initAdjust() {
+  const svg = $('#adj1'); let drag = null;
+  const pt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener('pointerdown', (e) => {
+    const h = e.target.dataset?.h; if (!h || !S.adj?.on) return;
+    e.preventDefault(); svg.setPointerCapture(e.pointerId); const p = pt(e);
+    drag = { h, p0: p, box: { ...S.adj.box }, coin: { ...S.adj.coin }, moved: false };
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!drag) return; const p = pt(e), dx = p.x - drag.p0.x, dy = p.y - drag.p0.y, a = S.adj, W = S.img.width, H = S.img.height;
+    if (Math.hypot(dx, dy) > 3 / fitScale($('#ov1'))) drag.moved = true; if (!drag.moved) return;
+    const b = { ...drag.box }, c = { ...drag.coin };
+    if (drag.h === 'move') { b.x0 += dx; b.x1 += dx; b.y0 += dy; b.y1 += dy; }
+    if (drag.h[0] === 't') b.y0 = drag.box.y0 + dy; if (drag.h[0] === 'b') b.y1 = drag.box.y1 + dy;
+    if (drag.h[1] === 'l') b.x0 = drag.box.x0 + dx; if (drag.h[1] === 'r') b.x1 = drag.box.x1 + dx;
+    if (drag.h === 'cmove') { c.cx += dx; c.cy += dy; }
+    if (drag.h === 'cr') c.r = Math.max(6, Math.hypot(p.x - c.cx, p.y - c.cy));
+    a.box = { x0: clamp(b.x0, 0, W), y0: clamp(b.y0, 0, H), x1: clamp(b.x1, 0, W), y1: clamp(b.y1, 0, H) }; a.coin = c;
+    adjDraw(); adjLive();
+  });
+  const up = (e) => {
+    if (!drag) return; const d = drag; drag = null;
+    // a tap (no drag) inside the box marks a spot on the item: the cut-out keeps what is connected to it
+    if (!d.moved && d.h === 'move') S.adj.tap = pt(e);
+    adjDraw(); remeasureMarked();
+  };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  $('#adjBtn').onclick = () => { const on = !S.adj?.on; adjSet(on); if (on) adjLive(); else if (S.m?.ok) { showChips($('#mChips'), S.m, false); } };
+  window.addEventListener('resize', () => S.adj?.on && adjDraw());
+}
+
 // Let the browser paint (the photo and the scan line) before the measurement takes the main thread. The scan line is a
 // transform animation, so it keeps moving on the compositor while OpenCV works.
 const paintTick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 40)));
@@ -266,29 +379,42 @@ async function runMeasure(src, gravity = null) {
   S.v = null; S.receipt = null; S.listing = null; S.m = null; $('#peelOut').hidden = true;
   $('#st1').classList.add('has-photo'); $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = ''; $('#kinds').hidden = true;
   $('#next1').disabled = true; $('#next1').hidden = true; $('#peelBtn').disabled = true; $('#ov1').classList.remove('tapcoin');
+  if (src) { S.adj = null; } if (S.adj) S.adj.on = false; adjDraw(); $('#adjHint').hidden = true; $('#adjRow').hidden = true;
   drawShot(1, S.photo, null); shot.classList.add('busy'); shot.style.setProperty('--h', `${Math.max(40, $('#ov1').clientHeight - 2)}px`); markDone();
   if (src && booted) { const y = $('#dots').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
   let m;
   try {
     const { cv } = await getCv(); await paintTick(); if (tok !== measTok) return;
     const im = S.imgFull || S.img, k = im.width / S.img.width;
-    m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.kind ? { kind: S.kind } : {}), ...(S.gravity ? { gravity: S.gravity } : {}), ...(S.coinHint ? { coinHint: { x: S.coinHint.x * k, y: S.coinHint.y * k } } : {}) });
+    m = measure(cv, im, { coinMm: COINS[$('#coinSel').value].mm, ...(S.kind ? { kind: measKind(S.kind) } : {}), ...(S.gravity ? { gravity: S.gravity } : {}), ...(S.coinHint ? { coinHint: { x: S.coinHint.x * k, y: S.coinHint.y * k } } : {}) });
   } catch (e) { console.warn('measure failed', e); m = { ok: false, gate: 'error', reason: 'This photo could not be measured. Lay the item flat with the coin beside it and try again.' }; }
   if (tok !== measTok) return;
-  S.m = m; shot.classList.remove('busy');
-  drawShot(1, S.photo, S.m);
-  const ov = $('#ov1'); ov.classList.toggle('tapcoin', !S.m.ok && /coin_missing|busy_background/.test(S.m.gate));
-  $('#st1').classList.toggle('failed', !S.m.ok); $('#next1').hidden = !S.m.ok;
+  shot.classList.remove('busy');
+  afterMeasure(m, false, src);
+}
+// After any measurement, automatic or marked by hand: draw, read out, and decide what the seller sees next.
+function afterMeasure(m, marked, src = null) {
+  if (m.ok) m.shape = S.kind === 'round' ? 'round' : null;
+  S.m = m; S.v = null; S.receipt = null; S.listing = null;
+  drawShot(1, S.photo, S.m, !marked);
+  $('#st1').classList.toggle('failed', !S.m.ok); $('#next1').hidden = !S.m.ok; $('#next1').disabled = !S.m.ok; $('#peelBtn').disabled = !S.m.ok;
+  const hard = !S.m.ok && /^(blur|tilt|coin_small)$/.test(S.m.gate);
   if (!S.m.ok) {
-    const tap = ov.classList.contains('tapcoin');
-    $('#gate1').innerHTML = verdictHTML('bad', tap ? t('tapcoin') : t('retake'), esc(S.m.reason)); cue('bad'); say((tap ? t('tapcoin') : t('retake')) + '. ' + S.m.reason);
+    $('#gate1').innerHTML = verdictHTML('bad', hard || marked ? t('retake') : t('markit'), esc(S.m.reason)); cue('bad');
+    if (!marked) say((hard ? t('retake') : t('markit')) + '. ' + S.m.reason);
+    // anything but a blurred or steep photo can be rescued by marking it: open the handles right away
+    if (!hard && !S.adj?.on) { adjSet(true, t('markit')); adjLive(); }
+    $('#adjRow').hidden = hard; $('#mChips').innerHTML = marked ? $('#mChips').innerHTML : '';
     if (S.step !== 1) openStep(1, false); markDone(); ledger(); return;
   }
-  showChips($('#mChips'), S.m); cue('ok'); renderKinds();
-  S.t.measure = S.m.ms; $('#next1').disabled = false; $('#peelBtn').disabled = false;
+  $('#gate1').innerHTML = '';
+  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false;
+  const check = S.m.flags?.some((f) => f.id === 'check_outline');
+  if (check && !S.adj?.on) adjSet(true, t('checkol'));
+  S.t.measure = S.m.ms;
   if (S.sampleSay) { renderSayings(); if (src) { $('#said').value = S.sampleSay; renderTokens(); } }
   markDone(); ledger();
-  say(`${t('measured')}: ` + measureChips(S.m).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', '));
+  if (!marked) say(`${t('measured')}: ` + measureChips(S.m).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', ') + (check ? '. ' + t('checkol') : ''));
 }
 
 const WEAR = new Set(['kurta', 'tshirt', 'shirt', 'dress', 'top', 'saree', 'scarf', 'bag', 'wallet', 'trousers']);

@@ -47,9 +47,11 @@
     <div class="body">
       <p class="lead" data-t="s1say"></p>
       <div class="stage" id="stage1" hidden>
-        <div class="shot" id="shot1"><canvas id="ov1"></canvas><svg class="ovs" id="ovs1" aria-hidden="true"></svg><div class="scan" aria-hidden="true"><i></i><span data-t="measuring"></span></div></div>
+        <div class="shot" id="shot1"><canvas id="ov1"></canvas><svg class="ovs" id="ovs1" aria-hidden="true"></svg><svg class="adj" id="adj1" hidden></svg><div class="scan" aria-hidden="true"><i></i><span data-t="measuring"></span></div></div>
         <div id="gate1"></div>
+        <p class="adjhint" id="adjHint" hidden></p>
         <div class="readout" id="mChips"></div>
+        <div class="adjrow" id="adjRow" hidden><button class="btn ghost" id="adjBtn" type="button" aria-pressed="false"><span data-icon="adjust"></span><span id="adjLbl" data-t="adjust"></span></button></div>
         <div class="kinds" id="kinds" hidden></div>
         <button class="btn primary xl wide" id="next1" type="button" disabled><span data-t="next"></span><span data-icon="next"></span></button>
       </div>

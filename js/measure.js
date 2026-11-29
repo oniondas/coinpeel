@@ -35,7 +35,7 @@ function quantile(arr, q) { const a = Float64Array.from(arr).sort(); return a.le
  * measure(cv, {data,width,height}, opts) -> result
  * result.ok=false carries a `gate` code and a retake instruction the seller can act on in <1 s.
  */
-export function measure(cv, img, opts = {}) {
+function measureCore(cv, img, opts = {}) {
   const coinMm = opts.coinMm || 27.0;
   const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const mats = [];
@@ -168,9 +168,11 @@ export function measure(cv, img, opts = {}) {
     }
     if (seg) { toMask(seg); if (cv.countNonZero(mask) < N * 0.002) seg = null; }   // curved fit swallowed the item: use the flat one
     if (!seg) { seg = segment(bgL, () => mA, () => mB, bidx); toMask(seg); }
+    // Fallback (see measure()): the item/surface split came from a colour model of a busy surface instead (GrabCut)
+    if (opts._mask && opts._mask.length === N) mask.data.set(opts._mask);
     const { dist, thr, bgNoise } = seg;
     if (opts.probe) opts.probe.out = { thr, bgNoise, v: opts.probe.pts.map(([x, y]) => +dist[Math.round(y) * W + Math.round(x)].toFixed(1)) };
-    if (bgNoise > 14) return fail('busy_background', 'Background is too busy. Put the item and coin on a plain sheet, floor or table.', { blur });
+    if (bgNoise > 14 && !opts._mask) return fail('busy_background', 'Background is too busy. Put the item and coin on a plain sheet, floor or table.', { blur });
 
     const contours = keep(new cv.MatVector()), hier = keep(new cv.Mat());
     cv.findContours(mask, contours, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
@@ -311,12 +313,41 @@ export function measure(cv, img, opts = {}) {
     // A real edge is sharp; the edge of a pool of light is soft. If much of the outline is soft, refuse.
     {
       const gx = keep(new cv.Mat()), gy = keep(new cv.Mat()), g3 = keep(new cv.Mat()); cv.GaussianBlur(gray, g3, new cv.Size(3, 3), 0);
-      cv.Sobel(g3, gx, cv.CV_32F, 1, 0, 3); cv.Sobel(g3, gy, cv.CV_32F, 0, 1, 3); const X = gx.data32F, Y = gy.data32F, cp = prod.ct.data32S;
-      const n = cp.length / 2, st = Math.max(1, Math.floor(n / 400)), gs = [];
-      for (let k = 0; k < n; k += st) { const x0 = cp[2 * k], y0 = cp[2 * k + 1]; let m = 0;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = x0 + dx, y = y0 + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; m = Math.max(m, X[i] * X[i] + Y[i] * Y[i]); }
-        gs.push(Math.sqrt(m)); }
-      const gmed = quantile(gs, 0.75), soft = gs.filter((v) => v < 0.2 * gmed).length / Math.max(1, gs.length);
+      cv.Sobel(g3, gx, cv.CV_32F, 1, 0, 3); cv.Sobel(g3, gy, cv.CV_32F, 0, 1, 3);
+      const X = gx.data32F, Y = gy.data32F, G = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= W || y >= H) return 0; const i = y * W + x; return Math.sqrt(X[i] * X[i] + Y[i] * Y[i]); };
+      const softOf = (cp) => {
+        const n = cp.length / 2, st = Math.max(1, Math.floor(n / 400)), gs = [];
+        for (let k = 0; k < n; k += st) { let m = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) m = Math.max(m, G(cp[2 * k] + dx, cp[2 * k + 1] + dy)); gs.push(m); }
+        const gmed = quantile(gs, 0.75); return gs.filter((v) => v < 0.2 * gmed).length / Math.max(1, gs.length);
+      };
+      let soft = softOf(prod.ct.data32S);
+      // Real-photo finding (29 Nov, a 3 cm tall Pi case on white paper): its soft cast shadow joined the outline and the
+      // photo was refused as "a patch of light". Where the outline is soft, look inward along the normal for the item's own
+      // sharp edge and move the outline there. Sharp parts of the outline do not move.
+      for (let pass = 0; pass < 3 && soft > (pass ? 0.12 : (opts._snapAt ?? 0.3)) && !opts._mask; pass++) {
+        const cp = prod.ct.data32S, n = cp.length / 2, r0 = prod.rect, maxD = 0.35 * Math.min(r0.width, r0.height), out = new Int32Array(cp.length);
+        let moved = 0;
+        for (let k = 0; k < n; k++) {
+          const a = (k - 4 + n) % n, b = (k + 4) % n; let tx = cp[2 * b] - cp[2 * a], ty = cp[2 * b + 1] - cp[2 * a + 1]; const tl = Math.hypot(tx, ty) || 1;
+          let nx = -ty / tl, ny = tx / tl; const x0 = cp[2 * k], y0 = cp[2 * k + 1];
+          // inward = towards the item's inside: test which side is in the contour
+          if (cv.pointPolygonTest(prod.ct, new cv.Point(x0 + nx * 3, y0 + ny * 3), false) < 0) { nx = -nx; ny = -ny; }
+          let here = 0; for (let d = -1; d <= 1; d++) here = Math.max(here, G(x0 + nx * d, y0 + ny * d));
+          let best = here, bd = 0; for (let d = 2; d <= maxD; d++) { const v = G(x0 + nx * d, y0 + ny * d); if (v > best) { best = v; bd = d; } }
+          if (bd && best > 2.5 * here + 8) { out[2 * k] = Math.round(x0 + nx * bd); out[2 * k + 1] = Math.round(y0 + ny * bd); moved++; } else { out[2 * k] = x0; out[2 * k + 1] = y0; }
+        }
+        if (moved > n * 0.05) {
+          // rebuild a clean outline from the moved points (fill + largest contour) so it stays a simple polygon
+          const pmk = keep(cv.Mat.zeros(H, W, cv.CV_8UC1)), pm1 = keep(cv.matFromArray(n, 1, cv.CV_32SC2, Array.from(out))), mv = keep(new cv.MatVector()); mv.push_back(pm1);
+          cv.drawContours(pmk, mv, 0, new cv.Scalar(255), -1); cv.morphologyEx(pmk, pmk, cv.MORPH_OPEN, k5);
+          const c3 = keep(new cv.MatVector()), h3 = keep(new cv.Mat()); cv.findContours(pmk, c3, h3, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+          let bi = -1, ba = 0; for (let i = 0; i < c3.size(); i++) { const ar = cv.contourArea(c3.get(i)); if (ar > ba) { ba = ar; bi = i; } }
+          if (bi >= 0 && ba > prod.area * 0.5) { const ct2 = keep(c3.get(bi)); const s2 = softOf(ct2.data32S);
+            if (opts.debug) (opts.snap = opts.snap || []).push([+soft.toFixed(3), +s2.toFixed(3), moved, n]);
+            if (s2 < soft - 0.01) { prod = { ...prod, ct: ct2, area: ba, rect: cv.boundingRect(ct2) }; soft = s2; continue; } }
+        }
+        break;
+      }
       if (opts.debug) opts.soft = +soft.toFixed(3);
       if (soft > (opts.softMax ?? 0.38)) return fail('glare', 'Part of the outline looks like a patch of light or shadow, not the item. Move the lamp or step out of the light and retake.', { blur });
     }
@@ -408,7 +439,12 @@ export function measure(cv, img, opts = {}) {
     const profile = pbest.pr, bodyWidthCm = pbest.body, garmentLenCm = pbest.len, garmentLike = pbest.ratio < 0.85;
 
     // ---- What a seller and a size chart actually use: garment measurements from the outline's landmarks ----
-    let gm = null; try { gm = garmentMeasure(cv, P, opts.kind); } catch (e) { gm = null; }
+    // Real-photo finding (29 Nov): a boxy Pi case was read as shorts. An outline that fills its rectangle almost fully is a
+    // box, a book or a folded cloth, never a laid-out garment (t-shirts fill ~0.55-0.65 of it; a pair of shorts laid flat up to ~0.97).
+    const fillRect = Math.abs(polyArea(P)) / Math.max(1, lenMm * widMm);
+    const autoKind = !opts.kind && fillRect > 0.975 ? 'flat' : opts.kind;
+    if (opts.debug) opts.fillRect = +fillRect.toFixed(3);
+    let gm = null; try { gm = garmentMeasure(cv, P, autoKind); } catch (e) { gm = null; }
     const toImg = ([x, y]) => applyH(S0.Hinv, x * pxPerMm, y * pxPerMm);
 
     // ---- Colour from pixels: Lab median over the product mask (eroded to skip edges/shadows) ----
@@ -884,3 +920,163 @@ function planeCheck(cv, P, garmentLike) {
   return { status: maxDev > 6 ? 'fail' : 'pass', maxDev };
 }
 export { garmentMeasure };
+
+// ---- Busy surfaces (real-photo finding, 29 Nov: a Pi case on a heart-print bedsheet, and on a sheet of paper laid on it) ----
+// The main pipeline models the surface from the photo's border. When the border is a busy print, or is not the surface at
+// all (a sheet of paper in the middle of a printed bedsheet), that model fails. Two fallbacks, tried in order:
+//  1. "Paper": a colour model (GrabCut) finds one big plain region holding the item. Everything outside it is painted the
+//     region's own colour, and the main pipeline runs as if the photo were shot on that plain sheet.
+//  2. "Print": the colour model's foreground is the mask. The item's outline is then re-cut in a close crop, where the
+//     print right around it is the background, so a printed heart touching the item is cut away.
+const RETRY = new Set(['nothing_found', 'busy_background', 'product_missing', 'glare', 'coin_missing', 'product_cut']);
+export function measure(cv, img, opts = {}) {
+  if (opts.box) return measureInBox(cv, img, opts);
+  const r0 = measureCore(cv, img, opts);
+  if (r0.ok || opts.noFallback || !RETRY.has(r0.gate) || opts.coinHint) return r0;
+  let fg = null; try { fg = surfaceSplit(cv, img); } catch (e) { fg = null; }
+  if (!fg) return r0;
+  try {
+    if (fg.paper) {
+      const r1 = measureCore(cv, fg.paper, { ...opts, noFallback: true, _snapAt: 0.12 });
+      if (r1.ok && r1.err_pct <= 6) return { ...r1, surface: 'sheet', ms: r1.ms + fg.ms };
+    }
+    if (fg.mask) {
+      const r2 = measureCore(cv, img, { ...opts, noFallback: true, _mask: fg.mask });
+      // a colour model on a print can glue a printed shape onto the item: answer, but ask the seller to check the outline
+      if (r2.ok && r2.err_pct <= 6) return { ...r2, surface: 'print', ms: r2.ms + fg.ms, err_pct: +(r2.err_pct + 0.8).toFixed(1),
+        flags: [...(r2.flags || []), { id: 'check_outline', sev: 1, why: 'Busy surface: check the green outline. If it is off, drag the box to fit the item.' }] };
+    }
+  } catch (e) { /* keep the first answer */ }
+  return r0;
+}
+
+function surfaceSplit(cv, img) {
+  const t0 = Date.now(), mats = []; const keep = (m) => (mats.push(m), m);
+  try {
+    const src = keep(cv.matFromImageData(img));
+    const s = Math.min(1, MAX_SIDE / Math.max(src.cols, src.rows)), W = Math.round(src.cols * s), H = Math.round(src.rows * s);
+    const work = keep(new cv.Mat()); if (s < 1) cv.resize(src, work, new cv.Size(W, H), 0, 0, cv.INTER_AREA); else src.copyTo(work);
+    const rgbW = keep(new cv.Mat()); cv.cvtColor(work, rgbW, cv.COLOR_RGBA2RGB);
+    const g = 480 / Math.max(W, H), w = Math.round(W * g), h = Math.round(H * g);
+    const sm = keep(new cv.Mat()); cv.resize(rgbW, sm, new cv.Size(w, h), 0, 0, cv.INTER_AREA);
+    const gm = keep(new cv.Mat()), bg = keep(new cv.Mat()), fgm = keep(new cv.Mat()), m = Math.round(0.03 * Math.max(w, h));
+    seedRng(cv); cv.grabCut(sm, gm, new cv.Rect(m, m, w - 2 * m, h - 2 * m), bg, fgm, 4, cv.GC_INIT_WITH_RECT);
+    const fg = keep(new cv.Mat(h, w, cv.CV_8UC1)); { const gd = gm.data, fd = fg.data; for (let i = 0; i < w * h; i++) fd[i] = gd[i] === 1 || gd[i] === 3 ? 255 : 0; }
+    const k3 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3))); cv.morphologyEx(fg, fg, cv.MORPH_OPEN, k3);
+    const lb = keep(new cv.Mat()), st = keep(new cv.Mat()), ce = keep(new cv.Mat()); const n = cv.connectedComponentsWithStats(fg, lb, st, ce, 8, cv.CV_32S);
+    const comps = []; for (let l = 1; l < n; l++) comps.push({ l, a: st.intAt(l, cv.CC_STAT_AREA), x: st.intAt(l, cv.CC_STAT_LEFT), y: st.intAt(l, cv.CC_STAT_TOP), w: st.intAt(l, cv.CC_STAT_WIDTH), h: st.intAt(l, cv.CC_STAT_HEIGHT) });
+    comps.sort((a, b) => b.a - a.a); if (!comps.length) return null;
+    const big = comps[0]; const out = { ms: 0 };
+    // 1. a plain sheet: big, and mostly one colour
+    if (big.a > 0.18 * w * h) {
+      const sd = sm.data, ld = lb.data32S, Ls = [], As = [], Bs = [];
+      for (let i = 0; i < w * h; i += 2) if (ld[i] === big.l) { const q = labOf(sd[i * 3], sd[i * 3 + 1], sd[i * 3 + 2]); Ls.push(q[0]); As.push(q[1]); Bs.push(q[2]); }
+      const mL = median(Ls), mA = median(As), mB = median(Bs); let near = 0; for (let k = 0; k < Ls.length; k++) if (Math.hypot(Ls[k] - mL, As[k] - mA, Bs[k] - mB) < 14) near++;
+      if (near / Ls.length > 0.55) {
+        // sheet = the big region with its holes filled (the item and coin sit inside it), shrunk a little off its torn edge
+        const sh = keep(cv.Mat.zeros(h, w, cv.CV_8UC1));
+        // only paper-coloured pixels: a dark shadow or laptop edge the colour model glued onto the sheet is left out, so it
+        // stays an open notch (outside) while the item and coin, enclosed by paper, are filled back in as holes
+        { const d = sh.data, pq = sm.data; for (let i = 0; i < w * h; i++) { if (ld[i] !== big.l) continue; const q = labOf(pq[i * 3], pq[i * 3 + 1], pq[i * 3 + 2]); d[i] = Math.hypot(q[0] - mL, q[1] - mA, q[2] - mB) < 22 ? 255 : 0; } }
+        cv.morphologyEx(sh, sh, cv.MORPH_OPEN, k3);
+        const cs = keep(new cv.MatVector()), hh = keep(new cv.Mat()); cv.findContours(sh, cs, hh, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+        { let bi = 0, ba = 0; for (let i = 0; i < cs.size(); i++) { const ar = cv.contourArea(cs.get(i)); if (ar > ba) { ba = ar; bi = i; } } sh.setTo(new cv.Scalar(0)); cv.drawContours(sh, cs, bi, new cv.Scalar(255), -1); }
+        const k7 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(7, 7))); cv.erode(sh, sh, k7);
+        // paint outside the sheet with the sheet itself, continued outward (each row repeats its nearest sheet pixel), so
+        // the surface model sees the paper's real shading at the photo border instead of a flat colour it would split on
+        const sdd = sh.data, pd = sm.data, fill = new Uint8ClampedArray(w * h * 3), has = new Int32Array(h).fill(-1);
+        for (let y = 0; y < h; y++) {
+          let first = -1; for (let x = 0; x < w; x++) if (sdd[y * w + x]) { first = x; break; }
+          if (first < 0) continue; has[y] = y; let last = first;
+          for (let x = 0; x < w; x++) { const i = y * w + x; if (sdd[i]) last = x; const j = y * w + (sdd[i] ? x : (x < first ? first : last)); fill[i * 3] = pd[j * 3]; fill[i * 3 + 1] = pd[j * 3 + 1]; fill[i * 3 + 2] = pd[j * 3 + 2]; }
+        }
+        { let lastY = -1; for (let y = 0; y < h; y++) { if (has[y] >= 0) lastY = y; else if (lastY >= 0) has[y] = lastY; }
+          let nextY = -1; for (let y = h - 1; y >= 0; y--) { if (has[y] === y) nextY = y; else if (has[y] < 0 && nextY >= 0) has[y] = nextY; }
+          for (let y = 0; y < h; y++) if (has[y] >= 0 && has[y] !== y) fill.copyWithin(y * w * 3, has[y] * w * 3, (has[y] + 1) * w * 3); }
+        const data = new Uint8ClampedArray(img.data), IW = img.width, IH = img.height, fx = w / IW, fy = h / IH;
+        for (let y = 0; y < IH; y++) { const yy = Math.min(h - 1, Math.floor(y * fy)) * w; for (let x = 0; x < IW; x++) { const q = yy + Math.min(w - 1, Math.floor(x * fx)); if (sdd[q]) continue; const p = (y * IW + x) * 4; data[p] = fill[q * 3]; data[p + 1] = fill[q * 3 + 1]; data[p + 2] = fill[q * 3 + 2]; } }
+        out.paper = { data, width: IW, height: IH };
+      }
+    }
+    // 2. foreground as the mask, at working size; the biggest piece re-cut in a close crop
+    const up = keep(new cv.Mat()); cv.resize(fg, up, new cv.Size(W, H), 0, 0, cv.INTER_NEAREST);
+    const mask = new Uint8Array(up.data);
+    const main = comps.find((c) => c.x > 0 && c.y > 0 && c.x + c.w < w && c.y + c.h < h);
+    if (main) {
+      const pad = 0.18, bx = Math.max(0, Math.floor((main.x - main.w * pad) / g)), by = Math.max(0, Math.floor((main.y - main.h * pad) / g));
+      const bx2 = Math.min(W, Math.ceil((main.x + main.w * (1 + pad)) / g)), by2 = Math.min(H, Math.ceil((main.y + main.h * (1 + pad)) / g));
+      const cw = bx2 - bx, ch = by2 - by, k = Math.min(1, 640 / Math.max(cw, ch));
+      const crop = keep(rgbW.roi(new cv.Rect(bx, by, cw, ch))), cs2 = keep(new cv.Mat()); cv.resize(crop, cs2, new cv.Size(Math.round(cw * k), Math.round(ch * k)), 0, 0, cv.INTER_AREA);
+      const in0 = 0.5 * pad / (1 + 2 * pad), rx = Math.round(cs2.cols * in0), ry = Math.round(cs2.rows * in0);
+      const g2 = keep(new cv.Mat()), b2 = keep(new cv.Mat()), f2 = keep(new cv.Mat());
+      seedRng(cv); cv.grabCut(cs2, g2, new cv.Rect(rx, ry, cs2.cols - 2 * rx, cs2.rows - 2 * ry), b2, f2, 5, cv.GC_INIT_WITH_RECT);
+      const m2 = keep(new cv.Mat(cs2.rows, cs2.cols, cv.CV_8UC1)); { const a = g2.data, b = m2.data; for (let i = 0; i < a.length; i++) b[i] = a[i] === 1 || a[i] === 3 ? 255 : 0; }
+      cv.morphologyEx(m2, m2, cv.MORPH_OPEN, k3);
+      const mu = keep(new cv.Mat()); cv.resize(m2, mu, new cv.Size(cw, ch), 0, 0, cv.INTER_LINEAR);
+      const md = mu.data; const old = up.data, ld = lb.data32S;
+      // inside the crop, the close cut replaces the coarse one for the main piece only (other pieces, e.g. the coin, stay)
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const i = (by + y) * W + bx + x, li = ld[Math.min(h - 1, Math.floor((by + y) * g)) * w + Math.min(w - 1, Math.floor((bx + x) * g))];
+        if (li === main.l || !old[i]) mask[i] = md[y * cw + x] > 127 ? 255 : 0; }
+      // the coin is small: whatever the close cut found inside the crop that the coarse pass also had stays
+    }
+    out.mask = mask; out.ms = Date.now() - t0;
+    return out;
+  } finally { for (const m of mats) { try { m.delete(); } catch (_) { /* freed */ } } }
+}
+export { surfaceSplit as _surfaceSplit, measureCore as _measureCore };   // for tests and tools
+
+// ---- The seller marked it (drag handles): a box around the item, the coin circle, maybe a tap on the item ----
+// The item is cut out inside the box by a colour model (GrabCut) whose background is learned right around the box, so a
+// busy print next to the item is background. The coin is where the seller put the circle. Then the normal pipeline runs.
+function measureInBox(cv, img, opts) {
+  const t0 = Date.now(), mats = []; const keep = (m) => (mats.push(m), m);
+  let mask = null;
+  try {
+    const IW = img.width, IH = img.height, s = Math.min(1, MAX_SIDE / Math.max(IW, IH)), W = Math.round(IW * s), H = Math.round(IH * s);
+    const src = keep(cv.matFromImageData(img)), work = keep(new cv.Mat()); if (s < 1) cv.resize(src, work, new cv.Size(W, H), 0, 0, cv.INTER_AREA); else src.copyTo(work);
+    const rgb = keep(new cv.Mat()); cv.cvtColor(work, rgb, cv.COLOR_RGBA2RGB);
+    const b = opts.box, x0 = Math.max(0, Math.min(b.x0, b.x1) * s), y0 = Math.max(0, Math.min(b.y0, b.y1) * s), x1 = Math.min(W, Math.max(b.x0, b.x1) * s), y1 = Math.min(H, Math.max(b.y0, b.y1) * s);
+    const bw = x1 - x0, bh = y1 - y0; if (bw < 8 || bh < 8) return { ok: false, gate: 'box', reason: 'Draw the box around the whole item.' };
+    // a box drawn tight cuts the item: grow it a little; the crop around it gives the background model
+    const gx0 = Math.max(0, x0 - bw * 0.05), gy0 = Math.max(0, y0 - bh * 0.05), gx1 = Math.min(W, x1 + bw * 0.05), gy1 = Math.min(H, y1 + bh * 0.05);
+    const p = 0.3, cx0 = Math.max(0, Math.floor(gx0 - bw * p)), cy0 = Math.max(0, Math.floor(gy0 - bh * p)), cx1 = Math.min(W, Math.ceil(gx1 + bw * p)), cy1 = Math.min(H, Math.ceil(gy1 + bh * p));
+    const cw = cx1 - cx0, ch = cy1 - cy0, k = Math.min(1, 640 / Math.max(cw, ch));
+    const cs = keep(new cv.Mat()); cv.resize(keep(rgb.roi(new cv.Rect(cx0, cy0, cw, ch))), cs, new cv.Size(Math.max(1, Math.round(cw * k)), Math.max(1, Math.round(ch * k))), 0, 0, cv.INTER_AREA);
+    const rx = Math.max(1, Math.round((gx0 - cx0) * k)), ry = Math.max(1, Math.round((gy0 - cy0) * k));
+    const rect = new cv.Rect(rx, ry, Math.min(cs.cols - rx - 1, Math.round((gx1 - gx0) * k)), Math.min(cs.rows - ry - 1, Math.round((gy1 - gy0) * k)));
+    const gm = keep(new cv.Mat()), bg = keep(new cv.Mat()), fg = keep(new cv.Mat());
+    const full = rect.x <= 1 && rect.y <= 1 && rect.width >= cs.cols - 3 && rect.height >= cs.rows - 3;
+    if (opts.tap || full) {
+      // a tap on the item: that spot is surely the item. Init by mask: outside the box surely background.
+      gm.create(cs.rows, cs.cols, cv.CV_8UC1); gm.setTo(new cv.Scalar(cv.GC_BGD));
+      const inner = keep(gm.roi(rect)); inner.setTo(new cv.Scalar(cv.GC_PR_FGD));
+      if (full) { // the box is the whole photo: no ring of background to learn from, so take the photo border as background
+        const e = Math.max(2, Math.round(0.03 * Math.max(cs.cols, cs.rows))); const ri = keep(gm.roi(new cv.Rect(e, e, cs.cols - 2 * e, cs.rows - 2 * e))); gm.setTo(new cv.Scalar(cv.GC_BGD)); ri.setTo(new cv.Scalar(cv.GC_PR_FGD)); }
+      if (opts.tap) { const tx = (opts.tap.x * s - cx0) * k, ty = (opts.tap.y * s - cy0) * k; cv.circle(gm, new cv.Point(Math.round(tx), Math.round(ty)), Math.max(3, Math.round(0.04 * Math.min(rect.width, rect.height))), new cv.Scalar(cv.GC_FGD), -1); }
+      seedRng(cv); cv.grabCut(cs, gm, rect, bg, fg, 5, cv.GC_INIT_WITH_MASK);
+    } else seedRng(cv); cv.grabCut(cs, gm, rect, bg, fg, 5, cv.GC_INIT_WITH_RECT);
+    const m2 = keep(new cv.Mat(cs.rows, cs.cols, cv.CV_8UC1)); { const a = gm.data, d = m2.data; for (let i = 0; i < a.length; i++) d[i] = a[i] === 1 || a[i] === 3 ? 255 : 0; }
+    const k3 = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3))); cv.morphologyEx(m2, m2, cv.MORPH_OPEN, k3);
+    // keep the biggest piece (or the tapped one)
+    const lb = keep(new cv.Mat()), st = keep(new cv.Mat()), ce = keep(new cv.Mat()), n = cv.connectedComponentsWithStats(m2, lb, st, ce, 8, cv.CV_32S);
+    let pick = 0, pa = 0; for (let l = 1; l < n; l++) { const a = st.intAt(l, cv.CC_STAT_AREA); if (a > pa) { pa = a; pick = l; } }
+    if (opts.tap) { const tx = Math.round((opts.tap.x * s - cx0) * k), ty = Math.round((opts.tap.y * s - cy0) * k); if (tx >= 0 && ty >= 0 && tx < cs.cols && ty < cs.rows) { const l = lb.data32S[ty * cs.cols + tx]; if (l) pick = l; } }
+    if (!pick) return { ok: false, gate: 'box', reason: 'Nothing stands out inside the box. Draw it around the item.' };
+    { const ld = lb.data32S, d = m2.data; for (let i = 0; i < d.length; i++) d[i] = ld[i] === pick ? 255 : 0; }
+    const mu = keep(new cv.Mat()); cv.resize(m2, mu, new cv.Size(cw, ch), 0, 0, cv.INTER_LINEAR);
+    mask = new Uint8Array(W * H); { const md = mu.data; for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (md[y * cw + x] > 127) mask[(cy0 + y) * W + cx0 + x] = 255; }
+    // the coin, where the seller put the circle (its rim is then re-found by the pipeline)
+    let hint = null;
+    if (opts.coin) { const c = opts.coin, ccx = c.cx * s, ccy = c.cy * s, r = c.r * s; hint = { x: c.cx, y: c.cy };
+      for (let y = Math.max(0, Math.floor(ccy - r)); y <= Math.min(H - 1, Math.ceil(ccy + r)); y++) for (let x = Math.max(0, Math.floor(ccx - r)); x <= Math.min(W - 1, Math.ceil(ccx + r)); x++) if ((x - ccx) ** 2 + (y - ccy) ** 2 <= r * r) mask[y * W + x] = 255; }
+    const r = measureCore(cv, img, { ...opts, box: null, _mask: mask, ...(hint ? { coinHint: hint } : {}), softMax: 1 });
+    if (r.ok) { r.surface = 'marked'; r.ms += Date.now() - t0; r.flags = (r.flags || []).filter((f) => f.id !== 'tilt_unverified'); }
+    // the seller's own circle wins if the rim search wandered off to something else
+    if (r.ok && opts.coin) { const c = r.overlay.coin, d = Math.hypot(c.cx - opts.coin.cx * s, c.cy - opts.coin.cy * s), rr = (c.w + c.h) / 4; if (d > 0.35 * opts.coin.r * s || Math.abs(rr / (opts.coin.r * s) - 1) > 0.25) r.coin_moved = true; }
+    return r;
+  } catch (e) { return { ok: false, gate: 'box', reason: 'Could not read the marked area. Draw the box again.' }; }
+  finally { for (const m of mats) { try { m.delete(); } catch (_) { /* freed */ } } }
+}
+
+// GrabCut starts its colour clusters from random picks: a fixed seed makes every run on the same photo give the same answer
+function seedRng(cv) { try { cv.setRNGSeed(20261129); } catch (_) { /* older builds */ } }
