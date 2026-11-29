@@ -399,8 +399,8 @@ function agentPaint() { const c = agentConf(); $('#agBtn').setAttribute('aria-pr
 function initAgent() {
   const panel = $('#agPanel'), c0 = agentConf(); agentPaint();
   $('#agBtn').onclick = () => { const open = panel.hidden; panel.hidden = !open; $('#agBtn').setAttribute('aria-expanded', String(open));
-    if (open) { const c = agentConf(); $('#agOn').checked = c.on; $('#agModel').value = c.model; } };
-  $('#agSave').onclick = () => { setAgentConf({ on: $('#agOn').checked, model: $('#agModel').value.trim() || c0.model });
+    if (open) { const c = agentConf(); $('#agOn').checked = c.on; $('#agKey').value = c.key; $('#agModel').value = c.model; } };
+  $('#agSave').onclick = () => { const key = $('#agKey').value.trim(); setAgentConf({ on: $('#agOn').checked, key, model: $('#agModel').value.trim() || c0.model });
     panel.hidden = true; $('#agBtn').setAttribute('aria-expanded', 'false'); agentPaint(); if (agentConf().on && S.m && !S.m.agent) { agentFor = -1; agentSteer(S.m); } };
 }
 // LOOK starts the moment the photo is in, while OpenCV measures: the network wait hides behind the on-device work.

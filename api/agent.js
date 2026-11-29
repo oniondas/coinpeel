@@ -3,7 +3,7 @@
 // allowed model, from our pages, with a per-IP hourly limit and a daily cap (best effort per instance; the key's own
 // quota in Google Cloud is the hard cap). Nothing is stored or logged except counters.
 export const config = { runtime: 'edge' };
-const MODELS = ['claude-haiku-5-5', 'claude-haiku-5-5-think', 'claude-sonnet-5-5'];
+const MODELS = ['gemini-3.1-flash-lite', 'gemini-robotics-er-2-preview', 'claude-haiku-5-5', 'claude-haiku-5-5-think', 'claude-sonnet-5-5'];
 // Claude settings per menu entry: Haiku fast (thinking off, low effort), Haiku with thinking, Sonnet at low effort
 const CLAUDE = { 'claude-haiku-5-5': { model: 'claude-haiku-5-5', thinking: { type: 'disabled' }, effort: 'low' },
   'claude-haiku-5-5-think': { model: 'claude-haiku-5-5', effort: 'medium' }, 'claude-sonnet-5-5': { model: 'claude-sonnet-5-5', effort: 'low' } };
@@ -12,7 +12,7 @@ const PER_IP_HOUR = 40, PER_DAY = 1500, MAX_BYTES = 600000;
 const hits = new Map(), dead = new Map(); let day = '', dayCount = 0, next = 0;
 // when the asked model is overloaded (503), try a sibling; the whole call stays under the app's own 15 s timeout
 const ALT = { 'gemini-3.1-flash-lite': ['gemini-3.5-flash-lite', 'gemini-robotics-er-2-preview'], 'gemini-robotics-er-2-preview': ['gemini-3.1-flash-lite'] };
-const BUDGET_MS = 13000, PER_TRY_MS = 6000;
+const BUDGET_MS = 7000, PER_TRY_MS = 5000;   // Gemini gets 7 s, then Claude Haiku answers (about 3 s)
 
 export default async function handler(req) {
   const origin = req.headers.get('origin') || '', okOrigin = !origin || ORIGINS.some((r) => r.test(origin));
@@ -38,7 +38,8 @@ export default async function handler(req) {
   let model2 = model;
   if (model.startsWith('claude-')) {   // Claude first; only if it fails does the same request go to Gemini (when keys exist)
     const c = await claude(model, parts[0].inline_data.data, parts[1].text, cors, no);
-    return c;   // Claude only: no Gemini fallback
+    if (c.status === 200 || !keys.length) return c;
+    model2 = 'gemini-3.1-flash-lite';
   }
   // Order of attempts: the asked model on each working key, then a sibling model when Google says the model is busy.
   // A key that answered "no credit / not allowed" is skipped for 10 minutes, so one dead key never costs every call a round trip.
@@ -58,6 +59,8 @@ export default async function handler(req) {
     if (r.status === 404) { gone.add(m); continue; }   // model not offered: try the next one
     if (![401, 402, 403, 429, 500, 503].includes(r.status)) break;
   }
+  // Gemini busy, out of credit or too slow: the same request goes to Claude Haiku (thinking on: accurate boxes)
+  if (process.env.ANTHROPIC_KEY && model2.startsWith('gemini-')) { const c = await claude('claude-haiku-5-5-think', parts[0].inline_data.data, parts[1].text, cors, no); if (c.status === 200) return c; }
   if (!best && !r) return no(504, 'gemini timeout');
   r = best || r;
   return new Response(r.body, { status: r.status, headers: { ...cors, 'content-type': 'application/json' } });
