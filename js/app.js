@@ -290,7 +290,7 @@ function adjInit(m) {
   return { on: true, box: cl(box), coin, tap: null };
 }
 function adjDraw() {
-  const svg = $('#adj1'), a = S.adj; if (!a?.on || !S.img) { svg.setAttribute('hidden', ''); return; }
+  const svg = $('#adj1'), a = S.adj; if (!a?.on || a.agent || !S.img) { svg.setAttribute('hidden', ''); return; }
   const W = S.img.width, H = S.img.height, u = 1 / fitScale($('#ov1')), b = a.box, c = a.coin, hr = 9 * u, hit = 24 * u;
   svg.removeAttribute('hidden'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
@@ -319,7 +319,7 @@ let adjTimer = 0, adjTok = 0;
 function remeasureMarked() { clearTimeout(adjTimer); adjTimer = setTimeout(runMarked, 260); }
 async function runMarked() {
   if (!S.adj?.on || !S.img) return;
-  const tok = ++adjTok, shot = $('#shot1'); shot.classList.add('busy'); await paintTick();
+  const tok = ++adjTok, shot = $('#shot1'), quiet = !!S.adj.agent; shot.classList.add(quiet ? 'refine' : 'busy'); await paintTick();
   const { cv } = await getCv(); if (tok !== adjTok) return;
   const im = S.imgFull || S.img, k = im.width / S.img.width, a = S.adj, b = a.box;
   let m;
@@ -329,7 +329,7 @@ async function runMarked() {
       coin: { cx: a.coin.cx * k, cy: a.coin.cy * k, r: a.coin.r * k }, ...(a.tap ? { tap: { x: a.tap.x * k, y: a.tap.y * k } } : {}) });
   } catch (e) { m = { ok: false, gate: 'box', reason: 'Could not read the marked area. Draw the box again.' }; }
   if (tok !== adjTok) return;
-  shot.classList.remove('busy'); afterMeasure(m, true);
+  shot.classList.remove('busy', 'refine'); afterMeasure(m, true);
   if (m.ok && S.adj.touched && !S.adj.learned) { S.adj.learned = true; learnFix(m); }
   // the circle follows the rim the measurement found, so the seller sees where the coin really is
   if (m.ok && !m.coin_moved) { const c = m.overlay.coin, s = 1 / k; S.adj.coin = { cx: c.cx / m.overlay.scale * s, cy: c.cy / m.overlay.scale * s, r: (c.w + c.h) / 4 / m.overlay.scale * s }; }
@@ -403,9 +403,20 @@ function initAgent() {
   $('#agSave').onclick = () => { const key = $('#agKey').value.trim(); setAgentConf({ on: $('#agOn').checked, key, model: $('#agModel').value.trim() || c0.model });
     panel.hidden = true; $('#agBtn').setAttribute('aria-expanded', 'false'); agentPaint(); if (agentConf().on && S.m && !S.m.agent) { agentFor = -1; agentSteer(S.m); } };
 }
-async function agentSteer(m0) {
-  const conf = agentConf(); if (!conf.on || !S.photo || !S.img || agentFor === measTok) return;
-  conf.replay = await demoReplies(S.hash); if (conf.via === 'replay' && !conf.replay) return;   // keyless: only the samples with recorded answers
+// LOOK starts the moment the photo is in, while OpenCV measures: the network wait hides behind the on-device work.
+let early = null;
+async function startLook(tok) {
+  const conf = agentConf(); if (!conf.on || !S.photo) return null;
+  conf.replay = await demoReplies(S.hash); if (conf.via === 'replay' && !conf.replay) return null;
+  if (tok !== measTok) return null;
+  return { conf, res: agentLook(smallJpeg(S.photo), null, conf) };
+}
+const DEMO_HASH = '5600013e386e6ede0fb5e08f2bb85a9e6e55cebff8a25a01a0a8d25645f873c8';   // the sample with recorded agent answers
+const agentWill = () => agentConf().on && !(agentConf().via === 'replay' && S.hash !== DEMO_HASH);
+async function agentSteer(m0, quietFallback = () => {}) {
+  const e = early && early.tok === measTok ? await early.p : null; early = null;
+  let conf = e?.conf || agentConf(); if (!conf.on || !S.photo || !S.img || agentFor === measTok) return quietFallback();
+  if (!e) { conf.replay = await demoReplies(S.hash); if (conf.via === 'replay' && !conf.replay) return quietFallback(); }   // keyless: only the samples with recorded answers
   if (agentFor === measTok) return;
   const tok = measTok, t0 = performance.now(), stale = () => tok !== measTok; agentFor = tok;
   const W = S.img.width, H = S.img.height, oursOf = (m) => { const a = m?.ok ? adjInit(m) : null; return a ? { box: a.box, coin: a.coin } : null; };
@@ -419,13 +430,13 @@ async function agentSteer(m0) {
   const record = (why) => ({ model: conf.model, via: conf.used_replay ? 'replay' : conf.via, why, calls, steps: steps.map((x) => `${x.txt}:${x.st}`), ms: Math.round(performance.now() - t0), ...cost });
 
   let x = step(t('ag_look')), ours = oursOf(m0);
-  const res = await agentLook(smallJpeg(S.photo), ours && { coin_box_2d: toN({ x0: ours.coin.cx - ours.coin.r, y0: ours.coin.cy - ours.coin.r, x1: ours.coin.cx + ours.coin.r, y1: ours.coin.cy + ours.coin.r }, W, H), item_box_2d: toN(ours.box, W, H), kind: m0.kind }, conf);
+  const res = e ? await e.res : await agentLook(smallJpeg(S.photo), ours && { coin_box_2d: toN({ x0: ours.coin.cx - ours.coin.r, y0: ours.coin.cy - ours.coin.r, x1: ours.coin.cx + ours.coin.r, y1: ours.coin.cy + ours.coin.r }, W, H), item_box_2d: toN(ours.box, W, H), kind: m0.kind }, conf);
   if (stale() || S.m !== m0) return;
-  if (res.error || !res.look) { steps.length = 0; trace(); $('#gate1').innerHTML = ''; toast(`${t('ag_off')} (${res.error || 'no answer'})`); return; }   // on-device result stands, quietly
+  if (res.error || !res.look) { steps.length = 0; $('#gate1').innerHTML = ''; console.warn('agent off', res.error); quietFallback(); return; }   // on-device result stands, said once   // on-device result stands, quietly
   calls++; cost = addCost(cost, res.cost); fin(x, 'ok'); laid = res.look.laid_ok; if (res.replay) conf.used_replay = true;
   let plan = agentPlan(res.look, ours, m0, W, H);
   if (plan.action === 'retake') { S.m = { ...m0, agent: record(plan.why) }; head.html = verdictHTML('warn', t('retake'), esc(`${plan.why} · ${tail()}`)); trace(); say(plan.why); return; }
-  if (plan.action === 'keep') { S.m = { ...m0, agent: record('agrees') }; head.html = verdictHTML('ok', t('ag_ok'), esc(tail())); trace(); return; }
+  if (plan.action === 'keep') { S.m = { ...m0, agent: record('agrees') }; head.html = verdictHTML('ok', t('ag_ok'), esc(tail())); trace(); say(`${t('ag_ok')}. ${spoken(S.m)}`); return; }
   // MEASURE from the agent's hints, CHECK the drawn outline, FIX at most once more
   for (let round = 0; plan.action === 'remeasure' && round < 2; round++) {
     plan.why.split(',').forEach((w) => fixed.add(w));
@@ -449,7 +460,7 @@ async function agentSteer(m0) {
   const what = [...fixed].map((w) => t(`ag_${w}`)).join(', '), spread = laid === false && /^(top|bottom)$/.test(m1.kind) ? ` ${t('ag_spread')}.` : '';
   if (lastOk === false) { head.html = verdictHTML('warn', t('ag_unsure'), esc(tail())); trace(); adjSet(true, t('checkol')); say(t('ag_unsure')); return; }
   head.html = verdictHTML('ok', `${t('ag_fixed')}: ${what}`, esc(tail() + spread)); trace();
-  say(`${t('ag_fixed')}: ${what}. ` + measureChips(S.m).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', '));
+  say(`${t('ag_fixed')}. ${spoken(S.m)}`);
 }
 // AR + coin (phones with ARCore): two independent rulers, fused by default. Where immersive AR is missing the coin
 // stands alone. WebXR needs a tap to start, so after each measurement the main button becomes "Confirm with AR".
@@ -537,6 +548,7 @@ async function runMeasure(src, gravity = null, frames = null) {
   if (src) { S.adj = null; } if (S.adj) S.adj.on = false; adjDraw(); $('#adjHint').hidden = true; $('#adjRow').hidden = true;
   drawShot(1, S.photo, null); shot.classList.add('busy'); shot.style.setProperty('--h', `${Math.max(40, $('#ov1').clientHeight - 2)}px`); markDone();
   if (src && booted) { const y = $('#dots').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
+  early = src && agentWill() ? { tok, p: startLook(tok) } : null;
   let m;
   try {
     const { cv } = await getCv(); await paintTick(); if (tok !== measTok) return;
@@ -569,26 +581,28 @@ function afterMeasure(m, marked, src = null) {
   const hard = !S.m.ok && /^(blur|tilt|coin_small)$/.test(S.m.gate);
   if (!S.m.ok) {
     $('#gate1').innerHTML = verdictHTML('bad', hard || marked ? t('retake') : t('markit'), esc(S.m.reason)); cue('bad');
-    if (!marked) say((hard ? t('retake') : t('markit')) + '. ' + S.m.reason);
-    // anything but a blurred or steep photo can be rescued by marking it: open the handles right away
-    if (!hard && !S.adj?.on) { adjSet(true, t('markit')); adjLive(); }
-    arShow(); if (!marked && !hard) agentSteer(m);
+    const rescue = () => { if (!marked) say((hard ? t('retake') : t('markit')) + '. ' + S.m.reason);
+      // anything but a blurred or steep photo can be rescued by marking it: open the handles right away
+      if (!hard && !S.adj?.on) { adjSet(true, t('markit')); adjLive(); } };
+    arShow(); if (!marked && !hard && agentWill()) { $('#gate1').innerHTML = ''; agentSteer(m, rescue); } else rescue();
     $('#adjRow').hidden = hard; $('#mChips').innerHTML = marked ? $('#mChips').innerHTML : '';
     if (S.step !== 1) openStep(1, false); markDone(); ledger(); return;
   }
   const cm = S.m.flags?.find((f) => f.id === 'coin_mismatch');
   $('#gate1').innerHTML = cm ? verdictHTML('warn', t('coinwrong'), esc(cm.why)) : '';
   showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick; arShow(); if ($('#topBtn').getAttribute('aria-pressed') === 'true') drawTop();
-  const check = S.m.flags?.some((f) => f.id === 'check_outline');
-  if (check && !S.adj?.on) adjSet(true, t('checkol'));
-  else if (!marked && !S.adj?.on && fixesHere(S.m) >= 2) adjSet(true, t('learned'));
+  const check = S.m.flags?.some((f) => f.id === 'check_outline'), steer = !marked && agentWill();
+  const handles = () => { if (check && !S.adj?.on) adjSet(true, t('checkol')); else if (!marked && !S.adj?.on && fixesHere(S.m) >= 2) adjSet(true, t('learned')); };
+  if (!steer) handles();
   S.t.measure = S.m.ms;
   if (S.sampleSay) { renderSayings(); if (src) { $('#said').value = S.sampleSay; renderTokens(); } }
   markDone(); ledger();
-  if (!marked) agentSteer(m);
-  if (!marked) say(`${t('measured')}: ` + measureChips(S.m).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', ') + (check ? '. ' + t('checkol') : ''));
+  const talk = () => say(`${t('measured')}. ${spoken(S.m)}` + (check ? '. ' + t('checkol') : ''));
+  if (steer) agentSteer(m, () => { handles(); talk(); }); else if (!marked) talk();
 }
 
+// what the voice says about a measurement: short, the way a person reads it out
+function spoken(m) { return measureChips(m).slice(0, 3).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', '); }
 const WEAR = new Set(['kurta', 'tshirt', 'shirt', 'dress', 'top', 'saree', 'scarf', 'bag', 'wallet', 'trousers']);
 async function runPeel() {
   if (!S.m?.ok) return;

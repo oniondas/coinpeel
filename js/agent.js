@@ -40,7 +40,7 @@ Return only JSON:
  "retake": null}`;
 const PROMPT = (ours) => `You check a photo for a measuring app. The photo shows one item lying flat (clothing, a box, a device, a book...) and one Indian coin next to it used as the scale.
 Coordinates: [ymin, xmin, ymax, xmax] or [y, x], integers normalised to 0-1000 of the image.
-${ours ? `The app's own reading: coin box ${JSON.stringify(ours.coin_box_2d)}, item box ${JSON.stringify(ours.item_box_2d)}, item type "${ours.kind}".` : 'The app could not read this photo on its own.'}
+${ours ? `The app's own reading: coin box ${JSON.stringify(ours.coin_box_2d)}, item box ${JSON.stringify(ours.item_box_2d)}, item type "${ours.kind}".` : 'Find the coin and the item yourself.'}
 Return only JSON with these keys:
 {"coin_box_2d":[..] tight box around the real metal coin (not a printed circle, button or heart), or null if no coin,
  "item_box_2d":[..] tight box around the whole item, including sleeves, legs and straps, excluding the coin,
@@ -139,7 +139,7 @@ export const agentLook = (b64, ours, conf, fetchFn = fetch) => callGemini(b64, P
 // A recorded real answer (bundled sample photos), used when there is no key and no proxy, or the proxy is down/capped.
 async function replay(conf, t0) {
   const r = conf.replay?.[conf._n - 1]; if (!r) return null;   // the recorded answer for this step (look, check, ...)
-  await new Promise((ok) => setTimeout(ok, r.ms || 2000));
+  await new Promise((ok) => setTimeout(ok, Math.max(0, (r.ms || 2000) - (performance.now() - t0))));   // the recorded wait, counted from the call
   const text = r.body?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   return { look: parseLook(text), cost: costOf(r.body?.usageMetadata, conf.model), ms: Math.round(performance.now() - t0), replay: true };
 }

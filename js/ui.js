@@ -53,13 +53,32 @@ export function setLang(l) { lang = l; try { localStorage.setItem('cp_lang2', l)
 export function setVoice(on) { voiceOn = on; try { localStorage.setItem('cp_voice', on ? '1' : '0'); } catch (_) { /* fine */ } if (!on) speechSynthesis?.cancel(); }
 export const voiceEnabled = () => voiceOn;
 
-// Spoken guidance: the browser's own text-to-speech in the seller's language (free, offline on most phones)
+// Spoken guidance: the browser's own text-to-speech in the seller's language (free, offline on most phones).
+// It sounded robotic for two reasons: the first call ran before the voice list loaded (so the engine's fallback voice
+// spoke), and it read symbols literally ("16 times 9.5 c m"). Now: the most natural installed voice for the language is
+// picked once the list is ready (neural/online/Google voices first), and numbers are said the way a person says them.
+const NATURAL = /natural|neural|online|enhanced|premium|google|siri|wavenet/i, ROBOTIC = /espeak|compact|desktop|default/i;
+let voices = [];
+const loadVoices = () => { try { voices = speechSynthesis.getVoices() || []; } catch (_) { voices = []; } };
+if (typeof speechSynthesis !== 'undefined') { loadVoices(); try { speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (_) { /* old browser */ } }
+export function bestVoice(list, want) {
+  const two = want.slice(0, 2), score = (v) => { const l = (v.lang || '').replace('_', '-');
+    return (l === want ? 4 : l.startsWith(two) ? 2 : -99) + (NATURAL.test(v.name) ? 3 : 0) - (ROBOTIC.test(v.name) ? 2 : 0) + (v.localService === false ? 1 : 0) + (/female|neerja|swara|heera|kalpana|tanishaa|google/i.test(v.name) ? 0.5 : 0); };
+  let best = null, bs = -1; for (const v of list) { const s = score(v); if (s > bs) { bs = s; best = v; } } return bs > 0 ? best : null;
+}
+const UNIT = { en: [' by ', ' centimetres', 'plus or minus '], hi: [' बाय ', ' सेंटीमीटर', 'लगभग '], bn: [' বাই ', ' সেন্টিমিটার', 'প্রায় '] };
+export function speakable(text, l = lang) {
+  const [by, cm, pm] = UNIT[l] || UNIT.en;
+  return String(text).replace(/\s*[×x]\s*(?=\d)/g, by).replace(/(\d)\s*cm\b/g, `$1${cm}`).replace(/±\s*/g, pm).replace(/\s*·\s*/g, '. ').replace(/[“”"]/g, '').replace(/\s{2,}/g, ' ').trim();
+}
 export function say(text, force) {
   if ((!voiceOn && !force) || !('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(text); u.lang = LANGS[lang].speech; u.rate = 0.95;
-  const v = speechSynthesis.getVoices().find((x) => x.lang?.replace('_', '-').startsWith(LANGS[lang].speech.slice(0, 2)));
-  if (v) u.voice = v;
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
+  if (!voices.length) loadVoices();
+  const u = new SpeechSynthesisUtterance(speakable(text)); u.lang = LANGS[lang].speech; u.rate = 1; u.pitch = 1;
+  const v = bestVoice(voices, LANGS[lang].speech); if (v) { u.voice = v; u.lang = v.lang; }
+  speechSynthesis.cancel();
+  // Chrome drops an utterance queued in the same tick as cancel(); a short gap fixes the clipped first word
+  setTimeout(() => speechSynthesis.speak(u), 60);
 }
 
 // Sound cues: rising chime = good, two soft knocks = fix, low buzz = stop. Meaning without words.

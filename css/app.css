@@ -104,6 +104,7 @@ select,input[type=password],textarea{font:17px var(--font);border:1.5px solid va
 .ovs .tag.k rect{fill:var(--ink)}.ovs .tag.k text{fill:#fff}
 .scan{position:absolute;inset:0;display:none;pointer-events:none;overflow:hidden}
 .shot.busy .scan{display:block}
+.shot.refine canvas{opacity:.82;transition:opacity .3s}
 .scan i{position:absolute;left:0;right:0;top:0;height:2px;background:#e9c46a;box-shadow:0 0 0 1px rgba(10,12,16,.25);will-change:transform}
 .scan span{position:absolute;left:var(--gx);bottom:12px;font:600 14px/1 var(--font);color:#fff;background:rgba(10,12,16,.72);padding:7px 10px;border-radius:6px}
 canvas.tapcoin{cursor:crosshair}

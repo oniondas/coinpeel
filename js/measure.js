@@ -15,10 +15,12 @@ export const COINS = {
 
 const MAX_SIDE = 2000;
 
+// sRGB -> linear, once per byte value: the per-pixel Lab pass was the slowest JavaScript in a measurement (same numbers).
+const LIN = new Float64Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function labOf(r, g, b) {
   // sRGB -> CIE Lab (D65). Small, exact enough for colour naming and background modelling.
-  const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-  const R = f(r), G = f(g), B = f(b);
+  const R = LIN[r], G = LIN[g], B = LIN[b];
   let x = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
   let y = (R * 0.2126 + G * 0.7152 + B * 0.0722);
   let z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
@@ -27,6 +29,15 @@ function labOf(r, g, b) {
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
 export { labOf };
+// Lab for a whole image, inlined (no array per pixel). Same formula as labOf.
+function labFill(px, stride, N, L, A, B) {
+  const h = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  for (let i = 0, p = 0; i < N; i++, p += stride) {
+    const R = LIN[px[p]], G = LIN[px[p + 1]], Bl = LIN[px[p + 2]];
+    const x = h((R * 0.4124 + G * 0.3576 + Bl * 0.1805) / 0.95047), y = h(R * 0.2126 + G * 0.7152 + Bl * 0.0722), z = h((R * 0.0193 + G * 0.1192 + Bl * 0.9505) / 1.08883);
+    L[i] = 116 * y - 16; A[i] = 500 * (x - y); B[i] = 200 * (y - z);
+  }
+}
 
 function median(arr) { const a = Float64Array.from(arr).sort(); return a.length ? a[a.length >> 1] : 0; }
 function quantile(arr, q) { const a = Float64Array.from(arr).sort(); return a.length ? a[Math.min(a.length - 1, Math.floor(q * a.length))] : 0; }
@@ -56,7 +67,7 @@ function measureCore(cv, img, opts = {}) {
     // ---- Background model from the photo border (any plain surface: floor, bedsheet, table) ----
     const px = rgb.data;
     const L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N);
-    for (let i = 0, p = 0; i < N; i++, p += 3) { const l = labOf(px[p], px[p + 1], px[p + 2]); L[i] = l[0]; A[i] = l[1]; B[i] = l[2]; }
+    labFill(px, 3, N, L, A, B);
     const bw = Math.max(4, Math.round(Math.min(W, H) * 0.04));
     const bl = [], ba = [], bb = [], bidx = [];
     for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
