@@ -122,7 +122,7 @@ function drawShot(n, photo, m, animate = true) {
   const p = o.product; let d = `M${f1(p[0])} ${f1(p[1])}`; for (let i = 2; i < p.length; i += 2) d += `L${f1(p[i])} ${f1(p[i + 1])}`; d += 'Z';
   let h = `<path class="dimmer" fill-rule="evenodd" d="M0 0H${W}V${H}H0Z${d}"/><path class="ol0" d="${d}" stroke-width="${f1(5 * u)}"/><path class="ol" pathLength="1" d="${d}" stroke-width="${f1(2.5 * u)}"/>`;
   const c = o.coin, coin = COINS[$(n === 1 ? '#coinSel' : '#coinSel2')?.value] || COINS.inr10;
-  h += `<g transform="rotate(${f1(c.angle)} ${f1(c.cx)} ${f1(c.cy)})"><ellipse class="cring" cx="${f1(c.cx)}" cy="${f1(c.cy)}" rx="${f1(c.w / 2 + 4 * u)}" ry="${f1(c.h / 2 + 4 * u)}" stroke-width="${f1(2 * u)}"/></g>`;
+  h += `<g transform="rotate(${f1(c.angle)} ${f1(c.cx)} ${f1(c.cy)})"><ellipse class="cring" cx="${f1(c.cx)}" cy="${f1(c.cy)}" rx="${f1(c.w / 2)}" ry="${f1(c.h / 2)}" stroke-width="${f1(2 * u)}"/></g>`;
   h += tag(`${coin.label.replace(/ coin.*/, '')} = ${coin.mm} mm`, c.cx, c.cy - Math.max(c.w, c.h) / 2 - 20 * u, 'k', 0.35);
   // Garments: the measurements a size chart uses, drawn on the item itself (chest, length, waist...). Flat items: the box,
   // aligned with the item's own axis.
@@ -357,6 +357,40 @@ async function addThickPhoto(file) {
   drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, true); $('#thickBtn').hidden = true; cue('ok');
   say(`${t('measured')}: ${Math.max(L, W)} × ${Math.min(L, W)} cm, ${t('height')} ${r.height_cm} cm`);
 }
+// Top view: the photo as our perspective fix sees it. The same homography that turns the coin's ellipse back into a
+// circle straightens the whole surface; drawn with a 1 cm grid, so anyone can count the centimetres themselves.
+export function topViewMap(o, photoW) {
+  if (!o?.Hm || !o.px_per_mm) return null;
+  const H = o.Hm, ppm = o.px_per_mm, k = o.W / photoW;
+  const mm = (x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w / ppm, (H[3] * x + H[4] * y + H[5]) / w / ppm]; };
+  const prod = []; for (let i = 0; i < o.product.length; i += 2) prod.push(mm(o.product[i], o.product[i + 1]));
+  const c = o.coin, a = c.angle * Math.PI / 180, rim = [];
+  for (let i = 0; i < 48; i++) { const t = i / 48 * 2 * Math.PI, ex = c.w / 2 * Math.cos(t), ey = c.h / 2 * Math.sin(t); rim.push(mm(c.cx + ex * Math.cos(a) - ey * Math.sin(a), c.cy + ex * Math.sin(a) + ey * Math.cos(a))); }
+  const all = [...prod, ...rim], pad = 12;
+  const x0 = Math.min(...all.map((p) => p[0])) - pad, y0 = Math.min(...all.map((p) => p[1])) - pad, x1 = Math.max(...all.map((p) => p[0])) + pad, y1 = Math.max(...all.map((p) => p[1])) + pad;
+  const d = Math.min(1100 / (x1 - x0), 1400 / (y1 - y0));   // output pixels per mm
+  // photo px -> working px (k) -> straightened px (Hm) -> mm (1/ppm) -> output px (d, shifted)
+  const A = [d / ppm, 0, -x0 * d, 0, d / ppm, -y0 * d, 0, 0, 1], B = [H[0] * k, H[1] * k, H[2], H[3] * k, H[4] * k, H[5], H[6] * k, H[7] * k, H[8]];
+  const M = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j]));
+  const px = ([x, y]) => [(x - x0) * d, (y - y0) * d];
+  return { M, w: Math.round((x1 - x0) * d), h: Math.round((y1 - y0) * d), d, prod: prod.map(px), rim: rim.map(px), x0, y0 };
+}
+async function drawTop() {
+  const m = S.m, map = m?.ok && topViewMap(m.overlay, S.photo.width), fig = $('#topFig'); if (!map) { fig.hidden = true; return; }
+  const { cv } = await getCv(), cnv = $('#top1'); cnv.width = map.w; cnv.height = map.h;
+  const src = cv.imread(S.photo), dst = new cv.Mat(), M = cv.matFromArray(3, 3, cv.CV_64F, map.M);
+  try { cv.warpPerspective(src, dst, M, new cv.Size(map.w, map.h), cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(255, 255, 255, 255)); cv.imshow(cnv, dst); } finally { src.delete(); dst.delete(); M.delete(); }
+  const g = cnv.getContext('2d'), d = map.d, u = Math.max(1, map.w / 380);
+  // 1 cm grid, aligned to whole centimetres of the surface; every 5 cm a stronger line
+  for (let cmX = Math.ceil(map.x0 / 10); cmX * 10 <= map.x0 + map.w / d; cmX++) { const x = (cmX * 10 - map.x0) * d; g.strokeStyle = cmX % 5 ? 'rgba(20,22,26,.16)' : 'rgba(20,22,26,.45)'; g.lineWidth = cmX % 5 ? u * 0.6 : u * 1.2; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, map.h); g.stroke(); }
+  for (let cmY = Math.ceil(map.y0 / 10); cmY * 10 <= map.y0 + map.h / d; cmY++) { const y = (cmY * 10 - map.y0) * d; g.strokeStyle = cmY % 5 ? 'rgba(20,22,26,.16)' : 'rgba(20,22,26,.45)'; g.lineWidth = cmY % 5 ? u * 0.6 : u * 1.2; g.beginPath(); g.moveTo(0, y); g.lineTo(map.w, y); g.stroke(); }
+  const path = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+  g.strokeStyle = '#a07a26'; g.lineWidth = 2.5 * u; path(map.prod); g.stroke();
+  g.strokeStyle = '#fff'; g.lineWidth = 2 * u; path(map.rim); g.stroke();
+  const [L, W] = m.box_cm || [m.length_cm, m.width_cm];
+  $('#topCap').textContent = `${t('topcap')} ${Math.max(L, W)} × ${Math.min(L, W)} cm · ${m.tilt_deg}°`;
+  fig.hidden = false;
+}
 // Agent mode (off by default; see agent.js). After our own reading, a vision model looks once and, where it sees a
 // different coin, outline or item type, our math measures again from its box, coin and tap point (the hand-fix path).
 let agentFor = -1;
@@ -424,6 +458,7 @@ async function runAR() {
 }
 function initAdjust() {
   initAgent();
+  $('#topBtn').onclick = () => { const on = $('#topBtn').getAttribute('aria-pressed') !== 'true'; $('#topBtn').setAttribute('aria-pressed', String(on)); if (on) drawTop(); else $('#topFig').hidden = true; };
   import('./ar.js').then((a) => a.arSupported()).then((ok) => { arOk = ok; arShow(); }).catch(() => {});
   $('#arBtn').onclick = runAR;
   const svg = $('#adj1'); let drag = null;
@@ -471,7 +506,7 @@ async function runMeasure(src, gravity = null, frames = null) {
   if (!S.photo) return;
   // a new measurement makes the old check and the old proof stale
   S.v = null; S.receipt = null; S.listing = null; S.m = null; $('#peelOut').hidden = true;
-  $('#st1').classList.add('has-photo'); $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = ''; $('#kinds').hidden = true;
+  $('#st1').classList.add('has-photo'); $('#stage1').hidden = false; $('#gate1').innerHTML = ''; $('#mChips').innerHTML = ''; $('#kinds').hidden = true; $('#topFig').hidden = true;
   $('#next1').disabled = true; $('#next1').hidden = true; $('#peelBtn').disabled = true; $('#ov1').classList.remove('tapcoin');
   if (src) { S.adj = null; } if (S.adj) S.adj.on = false; adjDraw(); $('#adjHint').hidden = true; $('#adjRow').hidden = true;
   drawShot(1, S.photo, null); shot.classList.add('busy'); shot.style.setProperty('--h', `${Math.max(40, $('#ov1').clientHeight - 2)}px`); markDone();
@@ -517,7 +552,7 @@ function afterMeasure(m, marked, src = null) {
   }
   const cm = S.m.flags?.find((f) => f.id === 'coin_mismatch');
   $('#gate1').innerHTML = cm ? verdictHTML('warn', t('coinwrong'), esc(cm.why)) : '';
-  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick; arShow();
+  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick; arShow(); if ($('#topBtn').getAttribute('aria-pressed') === 'true') drawTop();
   const check = S.m.flags?.some((f) => f.id === 'check_outline');
   if (check && !S.adj?.on) adjSet(true, t('checkol'));
   else if (!marked && !S.adj?.on && fixesHere(S.m) >= 2) adjSet(true, t('learned'));

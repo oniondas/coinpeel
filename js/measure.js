@@ -536,7 +536,7 @@ function measureCore(cv, img, opts = {}) {
       err_pct: +errPct.toFixed(1), blur: +blur.toFixed(0), colour_lab: colourLab.map((x) => +x.toFixed(1)), colour_rgb: colourRgb,
       sheen: +sheen.toFixed(3), profile_cm: profile.map((x) => +x.toFixed(1)), ms: Math.round(ms),
       overlay: { scale: s, W, H, coin: { cx: coin.ell.center.x, cy: coin.ell.center.y, w: coin.ell.size.width, h: coin.ell.size.height, angle: coin.ell.angle },
-        product: Array.from(prod.ct.data32S), rect: rectPoints(rr, pxPerMm, S0.Hinv),
+        product: Array.from(prod.ct.data32S), rect: rectPoints(rr, pxPerMm, S0.Hinv), ...(S0.Hm ? { Hm: S0.Hm.flat().map((v) => +v.toPrecision(9)), px_per_mm: pxPerMm } : {}),
         ...(gm ? { box: gm.box.map(toImg), lines: gm.lines.map((l) => ({ name: l.name, cm: l.cm, a: toImg(l.a), b: toImg(l.b), ...(l.path ? { path: l.path.map(toImg) } : {}) })) } : {}) },
       ...(gm ? { kind: gm.kind, measures: gm.measures, box_cm: gm.boxCm } : {}),
       // one chest number on every screen: for a top, the listing, size check, receipt and doorstep use the chest line
@@ -937,7 +937,7 @@ function rectify(n, f, cx, cy, rim, prodPts, coinMm, cv) {
   const P = []; for (let i = 0; i < prodPts.length; i += 2) { const [x, y] = applyH(Hm, prodPts[i], prodPts[i + 1]); P.push([x / pxPerMm, y / pxPerMm]); }
   const tilt = Math.acos(Math.min(1, Math.abs(n[2]))) * 180 / Math.PI;
   const round = Math.min(e.size.width, e.size.height) / Math.max(e.size.width, e.size.height); // a true flat coin comes out round
-  return { n, P, pxPerMm, coinPx, round, tilt, Hinv: [[Hinv[0][0] , Hinv[0][1], Hinv[0][2]], Hinv[1], Hinv[2]] };
+  return { n, P, pxPerMm, coinPx, round, tilt, Hm, Hinv: [[Hinv[0][0] , Hinv[0][1], Hinv[0][2]], Hinv[1], Hinv[2]] };
 }
 
 // Straight-edged item (book, box, wallet): after a correct correction its corners are ~90°.

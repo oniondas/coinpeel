@@ -327,3 +327,7 @@ pre{background:var(--steel);border-radius:10px;padding:10px;overflow:auto}
 .agsw{display:flex;gap:10px;align-items:center;font-size:16px}.agsw input{width:22px;height:22px;accent-color:var(--ink)}
 .agf{display:grid;gap:6px;font-size:14px;color:var(--ink2)}.agf input,.agf select{font:15px/1.2 var(--mono,monospace);padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-width:0}
 .agnote{font-size:13.5px;line-height:1.45;color:var(--ink2);margin:0}.agnote a{color:var(--ink)}
+
+.topfig{margin:14px 0 0}.topfig canvas{display:block;width:100%;height:auto;border-radius:10px;background:#fff}
+.topfig figcaption{font-size:14px;color:var(--ink2);margin-top:8px;line-height:1.4}
+#topBtn[aria-pressed=true]{border-color:var(--ink)}
