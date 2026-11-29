@@ -13,8 +13,12 @@ Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), 
 
 - **Live prototype:** https://oniondas.github.io/coinpeel/ (if Pages is on) · mirror above
 - **Demo video:** see the submission link
-- **Cost:** ₹0.00 per listing on the phone by default, the photo never leaves it. Optional **Agent mode**
-  (your own Gemini key): one 2-second call, about ₹0.05 a photo, to fix busy backgrounds.
+- **Agent mode (Look → Measure → Check → Fix):** Gemini 3.1 Flash-Lite finds the coin and the item, our code measures,
+  then Gemini checks our outline drawn on the photo and our code fixes it if needed (at most 3 calls, about ₹0.05–0.15).
+  **Judges, no key needed:** tap the **Busy sheet** sample (a real phone photo); the loop replays the real recorded Gemini
+  answers for that photo, labelled as a replay. Live on your own photos: tap **Agent** and paste a free Gemini key
+  (aistudio.google.com/apikey), or use the demo proxy if enabled (tools/proxy/worker.js, rate-limited).
+- **Cost:** ₹0.00 per listing on the phone without the agent; the photo never leaves it.
 - **Two rulers:** on Android phones with ARCore, AR measures the same sides and is fused with the coin.
 
 ---

@@ -331,3 +331,12 @@ pre{background:var(--steel);border-radius:10px;padding:10px;overflow:auto}
 .topfig{margin:14px 0 0}.topfig canvas{display:block;width:100%;height:auto;border-radius:10px;background:#fff}
 .topfig figcaption{font-size:14px;color:var(--ink2);margin-top:8px;line-height:1.4}
 #topBtn[aria-pressed=true]{border-color:var(--ink)}
+
+/* agent trace: Look → Measure → Check, one quiet line */
+.agtrace{list-style:none;display:flex;flex-wrap:wrap;gap:4px 0;margin:10px 0 0;padding:0;font-size:14px;color:var(--ink2)}
+.agtrace li{display:inline-flex;align-items:center;gap:6px}
+.agtrace li+li::before{content:'→';margin:0 8px;color:var(--mute)}
+.agtrace li::after{content:'';width:7px;height:7px;border-radius:50%;background:var(--mute);order:-1}
+.agtrace li.run::after{background:var(--brass)}
+.agtrace li.ok::after{background:#137a46}.agtrace li.fix::after{background:#b45309}.agtrace li.bad::after{background:#b42318}
+@media (prefers-reduced-motion:no-preference){.agtrace li.run{animation:agp 1s ease-in-out infinite alternate}@keyframes agp{to{opacity:.45}}}

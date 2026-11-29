@@ -39,3 +39,21 @@ test('a 503 gets one retry; a second failure falls back cleanly', async () => {
   n = 0; const f = await agentLook('x', null, { model: 'gemini-3.1-flash-lite', key: 'k' }, async () => { n++; return { ok: false, status: 503 }; });
   assert.equal(n, 2); assert.equal(f.error, 'HTTP 503');
 });
+test('agent loop: a check answer wrapped in an array is read; ok means done, a problem means fix', async () => {
+  const { checkPlan, addCost } = await import('../js/agent.js');
+  const l = parseLook('[{"outline_ok":true,"coin_ok":true,"problem":null,"coin_box_2d":[494,311,574,413],"item_box_2d":[441,437,722,706]}]');
+  assert.equal(l.outline_ok, true); assert.equal(checkPlan(l, null, { ok: true }, W, H).action, 'done');
+  const ours = { box: { x0: 300, y0: 600, x1: 1200, y1: 1700 }, coin: { cx: 545, cy: 1068, r: 70 } };
+  const bad = parseLook(JSON.stringify({ outline_ok: false, coin_ok: true, problem: 'heart print included', coin_box_2d: [499, 317, 569, 410], item_box_2d: [437, 433, 722, 697], item_point: [650, 567] }));
+  const p = checkPlan(bad, ours, { ok: true, kind: 'flat' }, W, H); assert.equal(p.action, 'remeasure'); assert.equal(p.problem, 'heart print included'); assert.match(p.why, /outline/);
+  assert.deepEqual(addCost({ tokens_in: 1, tokens_out: 2, usd: 0.001, inr: 0.09 }, { tokens_in: 3, tokens_out: 4, usd: null, inr: null }), { tokens_in: 4, tokens_out: 6, usd: null, inr: null });
+});
+test('keyless: recorded answers replay in order, and Google is never called', async () => {
+  const { agentLook, agentCheck } = await import('../js/agent.js'); globalThis.performance ??= { now: Date.now };
+  const body = (o) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }], usageMetadata: { promptTokenCount: 1417, candidatesTokenCount: 100 } });
+  const conf = { key: '', proxy: '', model: 'gemini-3.1-flash-lite', replay: [{ ms: 1, body: body({ coin_box_2d: [1, 1, 5, 5], item_box_2d: [10, 10, 50, 50] }) }, { ms: 1, body: body({ outline_ok: true, coin_ok: true }) }] };
+  const never = async () => { throw new Error('network used'); };
+  const a = await agentLook('x', null, conf, never), b = await agentCheck('x', conf, never);
+  assert.ok(a.replay && a.look.item); assert.ok(b.replay && b.look.outline_ok);
+  assert.equal((await agentCheck('x', conf, never)).error, 'no key');
+});

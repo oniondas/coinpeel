@@ -1,20 +1,41 @@
 // CoinPeel · agent mode (optional, off by default). A vision model looks at the photo first, the way a person would:
 // where is the coin, where is the item, what kind of item, is our outline right. It never measures: it only steers
 // our own geometry (the same box / coin / tap path as a hand fix), so every number stays deterministic and checkable.
-// One small call per photo (768 px JPEG ≈ 260 image tokens). No key, offline, or any error: the on-device result stands.
+// A short loop, at most 3 calls: LOOK (where are the coin and the item) -> our code MEASURES -> CHECK (the model sees
+// our outline drawn on the photo: right, or what is off) -> FIX (measure again from its corrected box) -> CHECK.
+// A photo that is already right stops after the first look. No key, offline, or any error: the on-device result stands.
 
-export const AGENT = { model: 'gemini-3.1-flash-lite', inrPerUsd: 88, side: 768 };
+// proxy: our free Cloudflare Worker that holds a key (tools/proxy/worker.js), so anyone can try agent mode without one.
+export const AGENT = { model: 'gemini-3.1-flash-lite', inrPerUsd: 88, side: 768, proxy: '' };
 // Fast: 3.1 Flash-Lite (published prices; in a 29 Nov bench on real photos: 2.2 s, well-formed points every run,
 // where 3.5 Flash-Lite often returned a point as a box). Precise: Google's embodied-reasoning model, built for pointing and boxes in
 // 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
 export const MODELS = { 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
+// Recorded real answers for the bundled sample photos, keyed by the photo's SHA-256 (js/agent_demo.json).
+let demo = null;
+export async function demoReplies(hash) { try { demo = demo || await (await fetch(new URL('./agent_demo.json', import.meta.url))).json(); } catch (_) { demo = {}; } return demo[hash]?.replies || null; }
 const KEY = 'cp_agent', TYPES = ['top', 'bottom', 'bent', 'flat', 'round', 'rect'];
 
+// On by default: with the seller's own key, else through our proxy, else (bundled sample photos only) a replay of
+// real recorded Gemini answers. Turning it off is remembered.
 export function agentConf() {
-  try { const c = JSON.parse(localStorage.getItem(KEY) || '{}'); return { on: !!c.on && !!c.key, key: c.key || '', model: MODELS[c.model] ? c.model : AGENT.model }; } catch (_) { return { on: false, key: '', model: AGENT.model }; }
+  let c = {}; try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { /* private mode */ }
+  const key = c.key || '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
+  return { on: c.on !== false, key, via, proxy: key ? '' : AGENT.proxy, model: MODELS[c.model] ? c.model : AGENT.model };
 }
 export function setAgentConf(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (_) { /* private mode */ } }
 
+const CHECK = `You check a measuring app's work. On this photo the app drew its outline of the item in thick ORANGE and the coin it used as the scale in CYAN.
+Coordinates: [ymin, xmin, ymax, xmax] or [y, x], integers normalised to 0-1000 of the image.
+Return only JSON:
+{"outline_ok": true only if the orange line follows the item's real edge all round (no part of the item left out, no background, shadow or print included),
+ "coin_ok": true only if the cyan circle sits on the real metal coin,
+ "problem": null, or a few words on what is wrong (e.g. "left sleeve cut off", "heart print included"),
+ "coin_box_2d":[..] tight box around the real coin,
+ "item_box_2d":[..] tight box around the whole item,
+ "item_point":[y,x] a point on the item's own surface, away from edges and print,
+ "item_type": one of "top","bottom","bent","rect","round","flat",
+ "retake": null}`;
 const PROMPT = (ours) => `You check a photo for a measuring app. The photo shows one item lying flat (clothing, a box, a device, a book...) and one Indian coin next to it used as the scale.
 Coordinates: [ymin, xmin, ymax, xmax] or [y, x], integers normalised to 0-1000 of the image.
 ${ours ? `The app's own reading: coin box ${JSON.stringify(ours.coin_box_2d)}, item box ${JSON.stringify(ours.item_box_2d)}, item type "${ours.kind}".` : 'The app could not read this photo on its own.'}
@@ -40,13 +61,15 @@ export const fromN = (n, W, H) => ({ x0: n[1] / 1000 * W, y0: n[0] / 1000 * H, x
 // The model's text, made safe: anything malformed becomes null, nothing is trusted beyond shape.
 export function parseLook(text) {
   let j; try { j = JSON.parse(String(text).replace(/^```(json)?|```$/gm, '').trim()); } catch (_) { return null; }
+  if (Array.isArray(j)) j = j[0];   // seen from 3.1 Flash-Lite: the object wrapped in an array
   if (!j || typeof j !== 'object') return null;
   // a point given as a small box ([y0,x0,y1,x1], seen from Flash-Lite) becomes its centre
   const ip = Array.isArray(j.item_point) && j.item_point.length === 4 ? [(j.item_point[0] + j.item_point[2]) / 2, (j.item_point[1] + j.item_point[3]) / 2] : j.item_point;
   const pt = Array.isArray(ip) && ip.length === 2 && ip.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) ? ip : null;
   return { coin: okBox(j.coin_box_2d) ? j.coin_box_2d : null, item: okBox(j.item_box_2d) ? j.item_box_2d : null, point: pt,
     type: TYPES.includes(j.item_type) ? j.item_type : null, coin_ok: j.coin_ok === true, outline_ok: j.outline_ok === true, laid_ok: j.laid_ok !== false,
-    retake: typeof j.retake === 'string' && j.retake.trim() ? j.retake.trim().slice(0, 200) : null };
+    retake: typeof j.retake === 'string' && j.retake.trim() ? j.retake.trim().slice(0, 200) : null,
+    problem: typeof j.problem === 'string' && j.problem.trim() ? j.problem.trim().slice(0, 120) : null };
 }
 
 // Decide what to do with a look. Pure, so tests pin it down. `ours` is our reading in image pixels
@@ -68,6 +91,21 @@ export function agentPlan(look, ours, m, W, H) {
   return { action: 'remeasure', why: why.join(','), box, coin, tap, kind, laid_ok: look.laid_ok };
 }
 
+// After a CHECK: done when the model calls both right; otherwise a fix plan from its corrected boxes. Pure.
+export function checkPlan(look, ours, m, W, H) {
+  if (!look) return { action: 'done', why: 'no_answer' };
+  if (look.outline_ok && look.coin_ok) return { action: 'done', why: 'checked' };
+  const p = agentPlan(look, ours, m, W, H);
+  if (p.action !== 'remeasure') return p.action === 'retake' ? p : { action: 'unsure', why: look.problem || 'outline' };
+  const why = new Set(p.why.split(',')); if (!look.outline_ok) why.add('outline'); if (!look.coin_ok) why.add('coin');
+  return { ...p, why: [...why].join(','), problem: look.problem };
+}
+export function addCost(a, b) {
+  if (!a) return b; if (!b) return a;
+  const sum = (k, d) => (a[k] == null || b[k] == null ? null : +(a[k] + b[k]).toFixed(d));
+  return { tokens_in: a.tokens_in + b.tokens_in, tokens_out: a.tokens_out + b.tokens_out, usd: sum('usd', 5), inr: sum('inr', 2) };
+}
+
 export function costOf(usage, model = AGENT.model) {
   const i = usage?.promptTokenCount || 0, o = (usage?.candidatesTokenCount || 0) + (usage?.thoughtsTokenCount || 0), p = MODELS[model];
   if (!p?.usdIn) return { tokens_in: i, tokens_out: o, usd: null, inr: null };
@@ -82,18 +120,40 @@ export function smallJpeg(canvas, side = AGENT.side) {
   return c.toDataURL('image/jpeg', 0.85).split(',')[1];
 }
 
-// One call to Gemini (REST generateContent, key in a header, straight from the phone: no server of ours in between).
-export async function agentLook(b64, ours, conf, fetchFn = fetch) {
-  const t0 = performance.now(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+// The photo with our outline (orange) and coin (cyan) drawn on it, for the CHECK call.
+export function overlayJpeg(canvas, o, side = AGENT.side) {
+  const k = Math.min(1, side / Math.max(canvas.width, canvas.height)), c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k); g.drawImage(canvas, 0, 0, c.width, c.height);
+  const q = c.width / o.W, lw = Math.max(3, c.width / 160);
+  g.lineWidth = lw; g.lineJoin = 'round'; g.strokeStyle = '#ff7a00'; g.beginPath();
+  for (let i = 0; i < o.product.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, o.product[i] * q, o.product[i + 1] * q);
+  g.closePath(); g.stroke();
+  const cc = o.coin; g.strokeStyle = '#00e5ff'; g.beginPath(); g.ellipse(cc.cx * q, cc.cy * q, cc.w / 2 * q, cc.h / 2 * q, cc.angle * Math.PI / 180, 0, 2 * Math.PI); g.stroke();
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+export const agentCheck = (b64, conf, fetchFn = fetch) => callGemini(b64, CHECK, conf, fetchFn);
+// LOOK: one call to Gemini (REST generateContent, key in a header, straight from the phone: no server of ours in between).
+export const agentLook = (b64, ours, conf, fetchFn = fetch) => callGemini(b64, PROMPT(ours), conf, fetchFn);
+// A recorded real answer (bundled sample photos), used when there is no key and no proxy, or the proxy is down/capped.
+async function replay(conf, t0) {
+  const r = conf.replay?.[conf._n - 1]; if (!r) return null;   // the recorded answer for this step (look, check, ...)
+  await new Promise((ok) => setTimeout(ok, r.ms || 2000));
+  const text = r.body?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  return { look: parseLook(text), cost: costOf(r.body?.usageMetadata, conf.model), ms: Math.round(performance.now() - t0), replay: true };
+}
+async function callGemini(b64, prompt, conf, fetchFn) {
+  const t0 = performance.now(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000); conf._n = (conf._n || 0) + 1;
+  if (!conf.key && !conf.proxy) { clearTimeout(timer); return (await replay(conf, t0)) || { error: 'no key', ms: 0 }; }
   try {
-    const call = () => fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(conf.model)}:generateContent`, {
-      method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': conf.key },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: PROMPT(ours) }] }],
+    const url = conf.key ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(conf.model)}:generateContent` : `${conf.proxy}?model=${encodeURIComponent(conf.model)}`;
+    const call = () => fetchFn(url, {
+      method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', ...(conf.key ? { 'x-goog-api-key': conf.key } : {}) },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: prompt }] }],
         generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) });
     let r = await call();   // a busy model (503/429/500) gets one more try after a short pause
     if ([429, 500, 503].includes(r.status)) { await new Promise((ok) => setTimeout(ok, 700)); r = await call(); }
-    if (!r.ok) return { error: `HTTP ${r.status}`, ms: Math.round(performance.now() - t0) };
+    if (!r.ok) return (!conf.key && (await replay(conf, t0))) || { error: `HTTP ${r.status}`, ms: Math.round(performance.now() - t0) };
     const j = await r.json(), text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
     return { look: parseLook(text), cost: costOf(j?.usageMetadata, conf.model), ms: Math.round(performance.now() - t0) };
-  } catch (e) { return { error: e.name === 'AbortError' ? 'timeout' : 'offline', ms: Math.round(performance.now() - t0) }; } finally { clearTimeout(timer); }
+  } catch (e) { return (!conf.key && (await replay(conf, t0))) || { error: e.name === 'AbortError' ? 'timeout' : 'offline', ms: Math.round(performance.now() - t0) }; } finally { clearTimeout(timer); }
 }
