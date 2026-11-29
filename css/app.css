@@ -128,7 +128,8 @@ canvas.tapcoin{cursor:crosshair}
 .kinds button.on .sil{fill:var(--brass);stroke:var(--ink)}
 .kinds button .seen{position:absolute;top:5px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--brass)}
 @media (max-width:359px){.kinds{grid-template-columns:repeat(3,1fr)}}
-.adjrow{display:flex;justify-content:flex-start;margin-top:12px}
+.adjrow{display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:12px}
+.adjrow .btn.link{font-size:15px;min-height:44px;padding:8px 4px}
 .adjrow .btn{min-height:44px;font-size:15.5px;padding:8px 14px}
 .adjrow .btn[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 .adjhint{margin:10px 0 0;font:500 15px/1.35 var(--font);color:var(--ink)}

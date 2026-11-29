@@ -1125,3 +1125,26 @@ export function combineBurst(main, frames) {
   out.err_pct = r1(Math.max(main.err_pct, spread));
   return out;
 }
+
+// ---- Thick items: two photos from two heights ----
+// The coin lies on the table, but a box's top face is closer to the camera, so the coin's scale makes it look bigger by
+// D / (D - t) (camera height D, item height t). Two photos from different heights see that by different amounts. For each
+// photo, the coin's size in the image gives the camera height up to one unknown factor (the lens), and that factor
+// cancels out of the true size: S = S_i * (1 - t' / d_i), with d_i the inverse of the coin's scale and t' from both photos.
+export function thicknessFix(m1, m2) {
+  if (!m1?.ok || !m2?.ok) return { ok: false, reason: 'Both photos need a measurement.' };
+  const q = (m) => m.px_per_mm / Math.max(m.overlay.W, m.overlay.H), d1 = 1 / q(m1), d2 = 1 / q(m2);
+  const ratio = Math.max(d1, d2) / Math.min(d1, d2);
+  if (ratio < 1.2) return { ok: false, reason: 'Take the second photo from clearly higher up (about one and a half times as high).', ratio: +ratio.toFixed(2) };
+  const dims = (m) => [Math.max(m.length_cm, m.width_cm), Math.min(m.length_cm, m.width_cm)];
+  const [a, b] = [dims(m1), dims(m2)];
+  // t' per dimension, then one value for the item (weighted by size: the longer side carries more signal)
+  const tp = [0, 1].map((k) => d2 * (a[k] - b[k]) / (a[k] * d2 / d1 - b[k]));
+  const w = [a[0], a[1]], tP = (tp[0] * w[0] + tp[1] * w[1]) / (w[0] + w[1]);
+  if (!(tP >= 0) || tP > 0.6 * Math.min(d1, d2)) return { ok: false, reason: 'The two photos do not agree on the height. Keep the item and coin still and retake both.' };
+  const fix = (m, d) => dims(m).map((x) => x * (1 - tP / d));
+  const s1 = fix(m1, d1), s2 = fix(m2, d2), S = [0, 1].map((k) => (s1[k] + s2[k]) / 2);
+  const disagree = Math.max(...[0, 1].map((k) => Math.abs(s1[k] - s2[k]) / S[k])) * 100;
+  return { ok: true, length_cm: +S[0].toFixed(1), width_cm: +S[1].toFixed(1), height_cm: +(0.75 * tP / 10).toFixed(1),
+    err_pct: +(Math.max(m1.err_pct, m2.err_pct) + disagree + 1).toFixed(1), ratio: +ratio.toFixed(2) };
+}

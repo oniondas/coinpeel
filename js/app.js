@@ -1,5 +1,5 @@
 // CoinPeel v2 app: Sell (4 picture steps) · Fit Twin · Doorstep. Everything runs in the browser.
-import { measure, COINS, combineBurst } from './measure.js';
+import { measure, COINS, combineBurst, thicknessFix } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
 import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
@@ -176,7 +176,7 @@ function chipsFor(m) {
   const fam = colourFamily(m.colour_lab), cells = measureChips(m);
   const cell = ([, v, l], i) => { const inch = l.includes('"'), lab = inch ? t('size') : (l.replace(/ ?cm$/, '').replace(/\s*\(.*\)/, '') || t('measured'));
     return `<div class="cell" style="--d:${(i * 0.07).toFixed(2)}s"><span class="lbl">${esc(lab)}</span><b>${esc(v)}</b><small>${inch ? esc(l.split(' ')[0]) : 'cm'}</small></div>`; };
-  return cells.map(cell).join('') + `<div class="foot"><span class="swatch" style="background:${rgbCss(m)}"></span><span>${esc(getLang() === 'hi' ? COLOUR_HI[fam] : fam)}</span><span>·</span><span>${m.tilt_deg}° ${esc(t('tiltfixed'))}</span><span>·</span><span class="ok">±${m.err_pct}%</span>${m.burst ? `<span>·</span><span>${m.burst.n} ${esc(t('frames'))}</span>` : ''}${m.coin_check?.status === 'ok' ? `<span>·</span><span class="ok">✓ ${esc(t('coinok'))}</span>` : ''}</div>`;
+  return cells.map(cell).join('') + `<div class="foot"><span class="swatch" style="background:${rgbCss(m)}"></span><span>${esc(getLang() === 'hi' ? COLOUR_HI[fam] : fam)}</span><span>·</span><span>${m.tilt_deg}° ${esc(t('tiltfixed'))}</span><span>·</span><span class="ok">±${m.err_pct}%</span>${m.thick ? `<span>·</span><span>${esc(t('height'))} ≈ ${m.thick.height_cm} cm</span>` : ''}${m.burst ? `<span>·</span><span>${m.burst.n} ${esc(t('frames'))}</span>` : ''}${m.coin_check?.status === 'ok' ? `<span>·</span><span class="ok">✓ ${esc(t('coinok'))}</span>` : ''}</div>`;
 }
 function showChips(el, m, animate = true, footOnly = false) {
   el.style.setProperty('--n', measureChips(m).length); el.innerHTML = chipsFor(m);
@@ -340,6 +340,22 @@ const FIXKEY = 'cp_fixes';
 function readFixes() { try { const a = JSON.parse(localStorage.getItem(FIXKEY) || '[]'); return Array.isArray(a) ? a.filter((f) => Array.isArray(f?.lab) && f.lab.length === 3) : []; } catch (_) { return []; } }
 function learnFix(m) { const lab = m.surface_lab; if (!lab) return; try { localStorage.setItem(FIXKEY, JSON.stringify([...readFixes(), { lab, kind: S.kind || null }].slice(-30))); } catch (_) { /* private mode */ } }
 function fixesHere(m) { const lab = m?.surface_lab; if (!lab) return 0; return readFixes().filter((f) => Math.hypot(f.lab[0] - lab[0], f.lab[1] - lab[1], f.lab[2] - lab[2]) < 8).length; }
+// Thick item: a second photo from higher up. Both are measured the same way; thicknessFix takes the top face's closeness
+// to the camera out of the size. Off the main path: only offered for plain shapes, and a failed second photo changes nothing.
+async function addThickPhoto(file) {
+  const m1 = S.m; if (!m1?.ok) return;
+  const shot = $('#shot1'); shot.classList.add('busy'); await paintTick();
+  let r = null;
+  try { const { cv } = await getCv(); const ph = await loadPhoto(file); const m2 = measure(cv, ph.full || ph.imageData, { coinMm: COINS[$('#coinSel').value].mm, kind: 'flat' });
+    r = m2.ok ? thicknessFix(m1.base || m1, m2) : { ok: false, reason: m2.reason }; } catch (e) { r = { ok: false, reason: t('badphoto') }; }
+  shot.classList.remove('busy'); if (S.m !== m1) return;
+  if (!r.ok) { toast(r.reason); cue('bad'); return; }
+  const L = r.length_cm, W = r.width_cm;
+  S.m = { ...m1, base: m1.base || m1, length_cm: L, width_cm: W, box_cm: [L, W], measures: { ...(m1.measures || {}), length_cm: L, width_cm: W }, err_pct: r.err_pct, thick: r };
+  S.v = null; S.receipt = null; S.listing = null;
+  drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, true); $('#thickBtn').hidden = true; cue('ok');
+  say(`${t('measured')}: ${Math.max(L, W)} × ${Math.min(L, W)} cm, ${t('height')} ${r.height_cm} cm`);
+}
 function initAdjust() {
   const svg = $('#adj1'); let drag = null;
   const pt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
@@ -367,6 +383,7 @@ function initAdjust() {
     adjDraw(); remeasureMarked();
   };
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  $('#thickIn').addEventListener('change', (e) => { if (e.target.files[0]) addThickPhoto(e.target.files[0]); e.target.value = ''; });
   $('#adjBtn').onclick = () => { const on = !S.adj?.on; adjSet(on); if (on) adjLive(); else if (S.m?.ok) { showChips($('#mChips'), S.m, false); } };
   window.addEventListener('resize', () => S.adj?.on && adjDraw());
 }
@@ -430,7 +447,7 @@ function afterMeasure(m, marked, src = null) {
   }
   const cm = S.m.flags?.find((f) => f.id === 'coin_mismatch');
   $('#gate1').innerHTML = cm ? verdictHTML('warn', t('coinwrong'), esc(cm.why)) : '';
-  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false;
+  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick;
   const check = S.m.flags?.some((f) => f.id === 'check_outline');
   if (check && !S.adj?.on) adjSet(true, t('checkol'));
   else if (!marked && !S.adj?.on && fixesHere(S.m) >= 2) adjSet(true, t('learned'));

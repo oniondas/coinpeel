@@ -1,0 +1,17 @@
+{
+ "box_mm": [
+  100.0,
+  70.0,
+  30.0
+ ],
+ "shots": [
+  {
+   "file": "box_low.jpg",
+   "height_mm": 300.0
+  },
+  {
+   "file": "box_high.jpg",
+   "height_mm": 430.0
+  }
+ ]
+}
