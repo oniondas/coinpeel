@@ -38,6 +38,7 @@ listing: no real measurements, a vague material, and claims the photo doesn't su
 | AI-written descriptions (prettier words) | **Measured** size from a coin: a number, not an adjective |
 | Trusts whatever the seller types | **The Peel** checks every spoken claim against the photo |
 | An LLM call for everything | Code first, on-device AI second: **₹0 per listing** |
+| Robotic text-to-speech | Spoken guidance in Hindi, English or Bengali, using the phone's most natural voice and numbers said the way people say them |
 | Stops at "publish" | **Same coin at both ends**: Fit Twin before buying, Doorstep check on delivery |
 
 ### 1 · The Coin (deterministic, `js/measure.js`)
