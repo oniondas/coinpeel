@@ -1,5 +1,5 @@
 // CoinPeel v2 app: Sell (4 picture steps) · Fit Twin · Doorstep. Everything runs in the browser.
-import { agentConf, setAgentConf, demoReplies, agentLook, agentCheck, agentPlan, checkPlan, addCost, smallJpeg, overlayJpeg, toN, MODELS } from './agent.js';
+import { AGENT, agentConf, setAgentConf, demoReplies, agentLook, agentCheck, agentPlan, checkPlan, addCost, smallJpeg, overlayJpeg, toN, MODELS } from './agent.js';
 import { measure, COINS, combineBurst, thicknessFix } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
