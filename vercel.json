@@ -1,1 +1,4 @@
-{ "headers": [{ "source": "/sw.js", "headers": [{ "key": "cache-control", "value": "no-cache" }] }] }
+{
+  "headers": [{ "source": "/sw.js", "headers": [{ "key": "cache-control", "value": "no-cache" }] }],
+  "redirects": [{ "source": "/media/CoinPeel_demo.mp4", "destination": "https://youtu.be/0Tw-O4fmddw", "permanent": false }]
+}
