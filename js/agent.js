@@ -3,7 +3,10 @@
 // our own geometry (the same box / coin / tap path as a hand fix), so every number stays deterministic and checkable.
 // One small call per photo (768 px JPEG ≈ 260 image tokens). No key, offline, or any error: the on-device result stands.
 
-export const AGENT = { model: 'gemini-3.5-flash-lite', usdIn: 0.30, usdOut: 2.50, inrPerUsd: 88, side: 768 };
+export const AGENT = { model: 'gemini-3.5-flash-lite', inrPerUsd: 88, side: 768 };
+// Fast: Flash-Lite (published prices). Precise: Google's embodied-reasoning model, built for pointing and boxes in
+// 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
+export const MODELS = { 'gemini-3.5-flash-lite': { tag: 'fast', usdIn: 0.30, usdOut: 2.50 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
 const KEY = 'cp_agent', TYPES = ['top', 'bottom', 'bent', 'flat', 'round', 'rect'];
 
 export function agentConf() {
@@ -62,9 +65,10 @@ export function agentPlan(look, ours, m, W, H) {
   return { action: 'remeasure', why: why.join(','), box, coin, tap, kind, laid_ok: look.laid_ok };
 }
 
-export function costOf(usage) {
-  const i = usage?.promptTokenCount || 0, o = (usage?.candidatesTokenCount || 0) + (usage?.thoughtsTokenCount || 0);
-  const usd = i * AGENT.usdIn / 1e6 + o * AGENT.usdOut / 1e6;
+export function costOf(usage, model = AGENT.model) {
+  const i = usage?.promptTokenCount || 0, o = (usage?.candidatesTokenCount || 0) + (usage?.thoughtsTokenCount || 0), p = MODELS[model];
+  if (!p?.usdIn) return { tokens_in: i, tokens_out: o, usd: null, inr: null };
+  const usd = i * p.usdIn / 1e6 + o * p.usdOut / 1e6;
   return { tokens_in: i, tokens_out: o, usd: +usd.toFixed(5), inr: +(usd * AGENT.inrPerUsd).toFixed(2) };
 }
 
@@ -85,6 +89,6 @@ export async function agentLook(b64, ours, conf, fetchFn = fetch) {
         generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) });
     if (!r.ok) return { error: `HTTP ${r.status}`, ms: Math.round(performance.now() - t0) };
     const j = await r.json(), text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-    return { look: parseLook(text), cost: costOf(j?.usageMetadata), ms: Math.round(performance.now() - t0) };
+    return { look: parseLook(text), cost: costOf(j?.usageMetadata, conf.model), ms: Math.round(performance.now() - t0) };
   } catch (e) { return { error: e.name === 'AbortError' ? 'timeout' : 'offline', ms: Math.round(performance.now() - t0) }; } finally { clearTimeout(timer); }
 }

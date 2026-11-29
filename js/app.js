@@ -1,5 +1,5 @@
 // CoinPeel v2 app: Sell (4 picture steps) · Fit Twin · Doorstep. Everything runs in the browser.
-import { agentConf, setAgentConf, agentLook, agentPlan, smallJpeg, toN } from './agent.js';
+import { agentConf, setAgentConf, agentLook, agentPlan, smallJpeg, toN, MODELS } from './agent.js';
 import { measure, COINS, combineBurst, thicknessFix } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
@@ -364,7 +364,7 @@ function agentPaint() { const c = agentConf(); $('#agBtn').setAttribute('aria-pr
 function initAgent() {
   const panel = $('#agPanel'), c0 = agentConf(); agentPaint();
   $('#agBtn').onclick = () => { const open = panel.hidden; panel.hidden = !open; $('#agBtn').setAttribute('aria-expanded', String(open));
-    if (open) { const c = agentConf(); $('#agOn').checked = c.on || !c.key; $('#agKey').value = c.key; $('#agModel').value = c.model; } };
+    if (open) { const c = agentConf(); $('#agOn').checked = c.on || !c.key; $('#agKey').value = c.key; $('#agModel').value = MODELS[c.model] ? c.model : 'gemini-3.5-flash-lite'; } };
   $('#agSave').onclick = () => { const key = $('#agKey').value.trim(); setAgentConf({ on: $('#agOn').checked && !!key, key, model: $('#agModel').value.trim() || c0.model });
     panel.hidden = true; $('#agBtn').setAttribute('aria-expanded', 'false'); agentPaint(); if (agentConf().on && S.m && !S.m.agent) { agentFor = -1; agentSteer(S.m); } };
 }
@@ -378,7 +378,7 @@ async function agentSteer(m0) {
   if (hint.textContent === t('ag_checking')) hint.hidden = wasHint && !S.adj?.on;
   if (res.error || !res.look) { toast(`${t('ag_off')} (${res.error || 'no answer'})`); return; }
   const plan = agentPlan(res.look, ours, m0, W, H), rec = { model: conf.model, why: plan.why, ms: res.ms, ...res.cost };
-  const tail = `₹${res.cost.inr} · ${(res.ms / 1000).toFixed(1)} s`, spread = plan.laid_ok === false && /^(top|bottom)$/.test(plan.kind || m0.kind) ? ` ${t('ag_spread')}.` : '';
+  const tail = `${res.cost.inr != null ? `₹${res.cost.inr}` : `${res.cost.tokens_in + res.cost.tokens_out} tokens`} · ${(res.ms / 1000).toFixed(1)} s`, spread = plan.laid_ok === false && /^(top|bottom)$/.test(plan.kind || m0.kind) ? ` ${t('ag_spread')}.` : '';
   if (plan.action === 'retake') { S.m = { ...m0, agent: rec }; $('#gate1').innerHTML = verdictHTML('warn', t('retake'), esc(`${plan.why} · ${tail}`)); say(plan.why); return; }
   if (plan.action === 'keep') { S.m = { ...m0, agent: rec }; $('#gate1').innerHTML = verdictHTML('ok', t('ag_ok'), esc(tail + spread)); return; }
   if (plan.kind && !S.kind) S.kind = plan.kind;
