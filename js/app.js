@@ -401,12 +401,16 @@ const OR_OPTS = [['google/gemma-4-31b-it:free', 'Gemma 4 31B (free, OpenRouter)'
 function agentPaint() {
   const c = agentConf(), or = !!orKey(); $('#agBtn').setAttribute('aria-pressed', String(c.on)); $('#agVia').textContent = t(`ag_via_${c.via}`);
   $('#orBtn').textContent = or ? t('ag_or_out') : t('ag_or_in'); $('#agKeyRow').hidden = or;
+  let later = false; try { later = localStorage.getItem('cp_or_later') === '1'; } catch (_) { /* private mode */ }
+  $('#orNudge').hidden = or || later;
   const sel = $('#agModel'); sel.querySelectorAll('option[data-or]').forEach((o) => o.remove());
   sel.querySelectorAll('option').forEach((o) => (o.hidden = or));
   if (or) for (const [v, l] of OR_OPTS) { const o = document.createElement('option'); o.value = v; o.textContent = l; o.dataset.or = '1'; sel.append(o); }
 }
 function initAgent() {
   const panel = $('#agPanel'), c0 = agentConf(); agentPaint();
+  $('#orNudgeGo').onclick = () => orSignIn().catch(() => toast('OpenRouter sign-in failed'));
+  $('#orNudgeX').onclick = () => { try { localStorage.setItem('cp_or_later', '1'); } catch (_) { /* private mode */ } $('#orNudge').hidden = true; };
   $('#orBtn').onclick = () => { if (orKey()) { orSignOut(); agentPaint(); $('#agModel').value = agentConf().model; toast(t('ag_or_bye')); } else orSignIn().catch(() => toast('OpenRouter sign-in failed')); };
   // back from openrouter.ai with ?code=...: swap it for the seller's key, then show the panel signed in
   orFinish().then((ok) => { if (!ok) return; agentPaint(); toast(t('ag_or_ok')); panel.hidden = false; $('#agOn').checked = true; $('#agModel').value = agentConf().model; }).catch(() => toast('OpenRouter sign-in failed'));
