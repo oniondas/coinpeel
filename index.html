@@ -51,8 +51,9 @@
         <div id="gate1"></div>
         <p class="adjhint" id="adjHint" hidden></p>
         <div class="readout" id="mChips"></div>
-        <div class="adjrow" id="adjRow" hidden><button class="btn ghost" id="adjBtn" type="button" aria-pressed="false"><span data-icon="adjust"></span><span id="adjLbl" data-t="adjust"></span></button><button class="btn link" id="arBtn" type="button" hidden><span data-t="arbtn"></span></button><label class="btn link file" id="thickBtn" hidden><input type="file" accept="image/*" capture="environment" id="thickIn"><span data-t="thick"></span></label></div>
+        <div class="adjrow" id="adjRow" hidden><button class="btn ghost" id="adjBtn" type="button" aria-pressed="false"><span data-icon="adjust"></span><span id="adjLbl" data-t="adjust"></span></button><label class="btn link file" id="thickBtn" hidden><input type="file" accept="image/*" capture="environment" id="thickIn"><span data-t="thick"></span></label></div>
         <div class="kinds" id="kinds" hidden></div>
+        <button class="btn primary xl wide" id="arBtn" type="button" hidden><span data-t="arbtn"></span></button><p class="adjhint" id="arWhy" hidden data-t="arwhy"></p>
         <button class="btn primary xl wide" id="next1" type="button" disabled><span data-t="next"></span><span data-icon="next"></span></button>
       </div>
       <div class="actions">
@@ -137,9 +138,9 @@
 
 <!-- live camera with coin guide -->
 <div class="cam" id="cam" hidden>
-  <video id="camV" playsinline muted></video>
+  <div class="camframe" id="camFrame"><video id="camV" playsinline muted></video>
   <svg class="guide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M6 20V10h14M80 10h14v10M94 80v10H80M20 90H6V80"/></svg>
-  <div class="coinspot" aria-hidden="true"><span>₹10</span></div>
+  <div class="coinspot" aria-hidden="true"><span>₹10</span></div></div>
   <div class="camhint" id="camHint"></div>
   <div class="cambar"><button class="iconbtn" id="camClose" type="button" aria-label="Close">✕</button>
     <button class="shutter" id="shutter" type="button" aria-label="Take photo"><svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="39" class="ring"/><circle cx="42" cy="42" r="39" class="hold" pathLength="1"/></svg></button>

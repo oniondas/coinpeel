@@ -356,22 +356,39 @@ async function addThickPhoto(file) {
   drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, true); $('#thickBtn').hidden = true; cue('ok');
   say(`${t('measured')}: ${Math.max(L, W)} × ${Math.min(L, W)} cm, ${t('height')} ${r.height_cm} cm`);
 }
-// AR check (phones with ARCore): a second ruler next to the coin. Hidden where immersive AR is not supported.
+// AR + coin (phones with ARCore): two independent rulers, fused by default. Where immersive AR is missing the coin
+// stands alone. WebXR needs a tap to start, so after each measurement the main button becomes "Confirm with AR".
 let arOk = false;
+function arPlan(m) {
+  if (!m?.ok) return null; const g = m.measures || {};
+  if (m.kind === 'top' && g.chest_cm && g.length_cm) return [{ key: 'chest_cm', label: t('m_chest'), a: t('ar_c1'), b: t('ar_c2'), coin: g.chest_cm }, { key: 'length_cm', label: t('m_length'), a: t('ar_l1'), b: t('ar_l2'), coin: g.length_cm }];
+  if (m.kind === 'bottom' && g.waist_cm && g.length_cm) return [{ key: 'waist_cm', label: t('m_waist'), a: t('ar_w1'), b: t('ar_w2'), coin: g.waist_cm }, { key: 'length_cm', label: t('m_length'), a: t('ar_t1'), b: t('ar_t2'), coin: g.length_cm }];
+  if (m.kind === 'flat' && m.length_cm && m.width_cm) return [{ key: 'long', label: t('len'), a: t('ar_a1'), b: t('ar_a2'), coin: Math.max(m.length_cm, m.width_cm) }, { key: 'short', label: t('wid'), a: t('ar_b1'), b: t('ar_b2'), coin: Math.min(m.length_cm, m.width_cm) }];
+  return null;   // socks and other bent items: a straight AR ruler can't follow the curve
+}
+function arShow() {
+  const on = arOk && !!arPlan(S.m) && !S.m?.ar;
+  $('#arBtn').hidden = !on; $('#arWhy').hidden = !on; $('#next1').classList.toggle('ghost', on); $('#next1').classList.toggle('primary', !on);
+}
 async function runAR() {
-  const m0 = S.m; if (!m0?.ok) return;
-  let ar = null;
-  try { const { arMeasure, arAgree } = await import('./ar.js'); const ui = $('#arUi'); ui.hidden = false;
-    ar = await arMeasure(ui, { a1: t('ar_a1'), a2: t('ar_a2'), b1: t('ar_b1'), b2: t('ar_b2'), len: t('len'), wid: t('wid') }); ui.hidden = true;
+  const m0 = S.m, plan = arPlan(m0); if (!plan) return;
+  try { const { arMeasure, arFuse, applyFused } = await import('./ar.js'); const ui = $('#arUi'); ui.hidden = false;
+    let ar = null; try { ar = await arMeasure(ui, plan); } finally { ui.hidden = true; }
     if (!ar || S.m !== m0) return;
-    const g = arAgree(m0, ar); S.m = { ...m0, ar: { ...ar, ok: g.ok },
-      flags: [...(m0.flags || []).filter((f) => f.id !== 'ar_mismatch'), ...(g.ok ? [] : [{ id: 'ar_mismatch', sev: 2, why: `AR reads ${ar.length_cm} × ${ar.width_cm} cm, the coin ${g.rows[0].coin} × ${g.rows[1].coin} cm. One of them is off: retake with the coin flat and fully visible.` }])] };
+    const f = arFuse(plan.map((p) => ({ key: p.key, label: p.label, coin: p.coin, ar: ar[p.key] })), m0.err_pct);
+    const txt = f.rows.map((r) => `${r.label} ${r.ok ? r.fused : `AR ${r.ar} / ${r.coin}`}`).join(' · ');
+    const rec = { ok: f.ok, rows: f.rows.map(({ key, coin, ar: a, fused }) => ({ key, coin, ar: a, fused })) };
+    const flags = (m0.flags || []).filter((x) => x.id !== 'ar_mismatch');
+    S.m = f.ok ? { ...applyFused(m0, f), ar: rec, flags }
+      : { ...m0, ar: rec, flags: [...flags, { id: 'ar_mismatch', sev: 2, why: `AR and the coin disagree (${txt} cm). One of them is off: retake with the coin flat and fully visible.` }] };
     S.v = null; S.receipt = null; S.listing = null;
-    $('#gate1').innerHTML = verdictHTML(g.ok ? 'ok' : 'warn', g.ok ? t('aragree') : t('ardis'), esc(`AR ${ar.length_cm} × ${ar.width_cm} cm · coin ${g.rows[0].coin} × ${g.rows[1].coin} cm`)); cue(g.ok ? 'ok' : 'bad');
+    drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, true); arShow();
+    $('#gate1').innerHTML = verdictHTML(f.ok ? 'ok' : 'warn', f.ok ? `${t('arfused')}: ±${S.m.err_pct}%` : t('ardis'), esc(f.ok ? `${txt} cm` : txt)); cue(f.ok ? 'ok' : 'bad');
+    say(f.ok ? `${t('aragree')}. ${txt} cm` : t('ardis'));
   } catch (e) { console.warn('AR failed', e); $('#arUi').hidden = true; toast(t('camRetry')); }
 }
 function initAdjust() {
-  import('./ar.js').then((a) => a.arSupported()).then((ok) => { arOk = ok; if (ok && S.m?.ok) $('#arBtn').hidden = S.m.kind !== 'flat'; }).catch(() => {});
+  import('./ar.js').then((a) => a.arSupported()).then((ok) => { arOk = ok; arShow(); }).catch(() => {});
   $('#arBtn').onclick = runAR;
   const svg = $('#adj1'); let drag = null;
   const pt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
@@ -458,12 +475,13 @@ function afterMeasure(m, marked, src = null) {
     if (!marked) say((hard ? t('retake') : t('markit')) + '. ' + S.m.reason);
     // anything but a blurred or steep photo can be rescued by marking it: open the handles right away
     if (!hard && !S.adj?.on) { adjSet(true, t('markit')); adjLive(); }
+    arShow();
     $('#adjRow').hidden = hard; $('#mChips').innerHTML = marked ? $('#mChips').innerHTML : '';
     if (S.step !== 1) openStep(1, false); markDone(); ledger(); return;
   }
   const cm = S.m.flags?.find((f) => f.id === 'coin_mismatch');
   $('#gate1').innerHTML = cm ? verdictHTML('warn', t('coinwrong'), esc(cm.why)) : '';
-  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick; $('#arBtn').hidden = !arOk || S.m.kind !== 'flat';
+  showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false; $('#thickBtn').hidden = S.m.kind !== 'flat' || !!S.m.thick; arShow();
   const check = S.m.flags?.some((f) => f.id === 'check_outline');
   if (check && !S.adj?.on) adjSet(true, t('checkol'));
   else if (!marked && !S.adj?.on && fixesHere(S.m) >= 2) adjSet(true, t('learned'));
@@ -705,6 +723,8 @@ async function openCamera(cb, which) {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 4096 }, height: { ideal: 3072 } }, audio: false });
   } catch (e) { console.warn('live camera refused', e); nativeCamera(); toast?.(t('camRetry')); return; }
   camTarget = cb; ori = null; levelSince = 0; $('#cam').hidden = false; $('#cam').classList.remove('level'); $('#shutter').style.setProperty('--hold', 0); const v = $('#camV'); v.srcObject = stream; await v.play();
+  const fitFrame = () => { if (!v.videoWidth) return; const f = $('#camFrame'); f.style.setProperty('--ar', `${v.videoWidth}/${v.videoHeight}`); f.style.setProperty('--arn', String(v.videoWidth / v.videoHeight)); };
+  fitFrame(); v.onloadedmetadata = fitFrame; v.onresize = fitFrame;
   $('#camHint').textContent = t('s1'); say(t('s1say'));
   window.addEventListener('deviceorientation', onTilt);
 }
