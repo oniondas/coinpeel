@@ -504,7 +504,12 @@ async function runAR() {
     drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, true); arShow();
     $('#gate1').innerHTML = verdictHTML(f.ok ? 'ok' : 'warn', f.ok ? `${t('arfused')}: ±${S.m.err_pct}%` : t('ardis'), esc(f.ok ? `${txt} cm` : txt)); cue(f.ok ? 'ok' : 'bad');
     say(f.ok ? `${t('aragree')}. ${txt} cm` : t('ardis'));
-  } catch (e) { console.warn('AR failed', e); $('#arUi').hidden = true; toast(t('camRetry')); }
+  } catch (e) { console.warn('AR failed', e); $('#arUi').hidden = true;
+    // AR is only a second ruler: the coin result above stays. Say why it did not start, and what to do.
+    const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
+    if (!denied) { arOk = false; arShow(); }
+    $('#gate1').innerHTML = verdictHTML('warn', t(denied ? 'ar_denied' : 'ar_fail'), esc(t(denied ? 'ar_denied_how' : 'ar_fail_how')));
+  }
 }
 function initAdjust() {
   initAgent();
