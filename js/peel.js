@@ -27,6 +27,29 @@ export const GROUPS = {
 let tf = null, proc = null, vision = null, textEmb = null, head = null;
 export const peelState = { status: 'idle', progress: 0, ms: null, backend: null };
 
+// Download the model files in the background, without starting the model, into the same cache that
+// transformers.js reads ('transformers-cache', keyed by the hub URL). The first fabric check then loads from the
+// phone, and so does every later visit. Low priority, one file at a time, skipped if already there.
+const HUB = `https://huggingface.co/${MODEL}/resolve/main/`;
+const WARM = ['preprocessor_config.json', 'config.json', 'onnx/vision_model_quantized.onnx'];
+let warming = null;
+export function warmPeel() {
+  if (typeof caches === 'undefined' || peelState.status !== 'idle') return Promise.resolve(false);
+  warming = warming || (async () => {
+    const c = await caches.open('transformers-cache');
+    for (const f of WARM) {
+      const url = HUB + f; if (await c.match(url)) continue;
+      const r = await fetch(url, { priority: 'low' }); if (!r.ok) throw new Error('warm ' + f);
+      await c.put(url, r);
+    }
+    // the runtime code too (the service worker keeps these): small next to the weights
+    const dist = `${TF_URL}/dist/ort-wasm-simd-threaded.jsep`;
+    await Promise.all([TF_URL, dist + '.mjs', dist + '.wasm'].map((u) => fetch(u, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {})));
+    return true;
+  })().catch((e) => { warming = null; console.warn('warm', e); return false; });
+  return warming;
+}
+
 // One shared load: the app prefetches while the seller is speaking, and Check simply joins it.
 let loading = null; const listeners = new Set();
 export function loadPeel(onProgress) {

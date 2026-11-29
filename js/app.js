@@ -3,7 +3,7 @@ import { orKey, orSignIn, orSignOut, orFinish, AGENT, agentConf, setAgentConf, d
 import { measure, COINS, combineBurst, thicknessFix } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
-import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
+import { loadPeel, peel, peelState, cloudPeel, warmPeel } from './peel.js';
 import { loadTiny, classifyTiny, tinyState, prefetchTiny } from './tiny.js';
 import { buildListing, makeReceipt, encodeReceipt, decodeReceipt, codeOf, sha256, toCSV, compareToReceipt } from './listing.js';
 import { LANGS, t, getLang, setLang, say, cue, icon, verdictHTML, setVoice, voiceEnabled, calm, replay } from './ui.js';
@@ -1005,5 +1005,10 @@ paint(); initSell(); route();
 // Warm up OpenCV while the seller frames the shot, then the 3 MB garment model (skipped when the phone asks to save data).
 // The garment model waits until OpenCV is in: both downloading at once made OpenCV (the thing a first photo needs) ~2 s later on 3G.
 getCv().then(() => { if (!(navigator.connection && navigator.connection.saveData)) setTimeout(() => prefetchTiny().catch(() => {}), 1500); }).catch(() => {});
+// The ~90 MB fabric model: downloaded quietly once the page is idle, kept on the phone for every later visit.
+// Not on Data Saver or 2G/3G. It only downloads; nothing runs until a check needs it, so the page stays smooth.
+(() => { const c = navigator.connection; if (c && (c.saveData || /2g|3g/.test(c.effectiveType || ''))) return;
+  const go = () => { navigator.storage?.persist?.().catch(() => {}); warmPeel(); };
+  setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 5000 }) : go()), 6000); })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 window.CoinPeel = { S, B };
