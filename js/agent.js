@@ -12,7 +12,7 @@ export const AGENT = { model: 'gemini-3.1-flash-lite', inrPerUsd: 88, side: 768,
 // Fast: 3.1 Flash-Lite (published prices; in a 29 Nov bench on real photos: 2.2 s, well-formed points every run,
 // where 3.5 Flash-Lite often returned a point as a box). Precise: Google's embodied-reasoning model, built for pointing and boxes in
 // 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
-export const MODELS = { 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
+export const MODELS = { 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'claude-haiku-5-5': { usdIn: 0.10, usdOut: 0.50, tag: 'claude' }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
 // Recorded real answers for the bundled sample photos, keyed by the photo's SHA-256 (js/agent_demo.json).
 let demo = null;
 export async function demoReplies(hash) { try { demo = demo || await (await fetch(new URL('./agent_demo.json', import.meta.url))).json(); } catch (_) { demo = {}; } return demo[hash]?.replies || null; }
@@ -38,7 +38,7 @@ Return only JSON:
  "item_point":[y,x] a point on the item's own surface, away from edges and print,
  "item_type": one of "top","bottom","bent","rect","round","flat",
  "retake": null}`;
-const PROMPT = (ours) => `You check a photo for a measuring app. The photo shows one item lying flat (clothing, a box, a device, a book...) and one Indian coin next to it used as the scale.
+export const PROMPT = (ours) => `You check a photo for a measuring app. The photo shows one item lying flat (clothing, a box, a device, a book...) and one Indian coin next to it used as the scale.
 Coordinates: [ymin, xmin, ymax, xmax] or [y, x], integers normalised to 0-1000 of the image.
 ${ours ? `The app's own reading: coin box ${JSON.stringify(ours.coin_box_2d)}, item box ${JSON.stringify(ours.item_box_2d)}, item type "${ours.kind}".` : 'Find the coin and the item yourself.'}
 Return only JSON with these keys:

@@ -2,8 +2,9 @@
 // agent mode without a key. It forwards ONLY CoinPeel's own generateContent call (one image + one short prompt) to an
 // allowed model, from our pages, with a per-IP hourly limit and a daily cap (best effort per instance; the key's own
 // quota in Google Cloud is the hard cap). Nothing is stored or logged except counters.
+import Anthropic from '@anthropic-ai/sdk';
 export const config = { runtime: 'edge' };
-const MODELS = ['gemini-3.1-flash-lite', 'gemini-robotics-er-2-preview'];
+const MODELS = ['gemini-3.1-flash-lite', 'gemini-robotics-er-2-preview', 'claude-haiku-5-5'];
 const ORIGINS = [/^https:\/\/coinpeel\.bigdas\.com$/, /^https:\/\/[a-z0-9-]+\.vercel\.app$/, /^https:\/\/oniondas\.github\.io$/, /^https:\/\/raw\.githack\.com$/, /^http:\/\/localhost(:\d+)?$/];
 const PER_IP_HOUR = 40, PER_DAY = 1500, MAX_BYTES = 600000;
 const hits = new Map(), dead = new Map(); let day = '', dayCount = 0, next = 0;
@@ -32,6 +33,7 @@ export default async function handler(req) {
   const today = new Date().toISOString().slice(0, 10); if (day !== today) { day = today; dayCount = 0; }
   if (++dayCount > PER_DAY) return no(429, 'daily cap');
   const clean = { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: parts[0].inline_data.data } }, { text: parts[1].text }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } };
+  if (model.startsWith('claude-')) return claude(model, parts[0].inline_data.data, parts[1].text, cors, no);
   // Order of attempts: the asked model on each working key, then a sibling model when Google says the model is busy.
   // A key that answered "no credit / not allowed" is skipped for 10 minutes, so one dead key never costs every call a round trip.
   const payload = JSON.stringify(clean), start = next++ % keys.length, now = Date.now(), t0 = now;
@@ -53,4 +55,23 @@ export default async function handler(req) {
   if (!best && !r) return no(504, 'gemini timeout');
   r = best || r;
   return new Response(r.body, { status: r.status, headers: { ...cors, 'content-type': 'application/json' } });
+}
+
+// Claude Haiku (env ANTHROPIC_KEY): same image and prompt, thinking off and low effort for speed. The answer is handed back
+// in Gemini's response shape, so the app parses and prices it the same way.
+async function claude(model, b64, prompt, cors, no) {
+  const apiKey = process.env.ANTHROPIC_KEY; if (!apiKey) return no(503, 'claude not configured');
+  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 12000 });
+  try {
+    const msg = await client.messages.create({
+      model, max_tokens: 1024, thinking: { type: 'disabled' }, output_config: { effort: 'low' },
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }],
+    });
+    const text = msg.content.filter((c) => c.type === 'text').map((c) => c.text).join('');
+    const body = { candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: msg.usage.input_tokens, candidatesTokenCount: msg.usage.output_tokens }, stop_reason: msg.stop_reason };
+    return new Response(JSON.stringify(body), { status: 200, headers: { ...cors, 'content-type': 'application/json', 'x-model': model } });
+  } catch (e) {
+    if (e instanceof Anthropic.APIError) return no(e.status || 502, e.message?.slice(0, 200) || 'claude error');
+    return no(504, 'claude timeout');
+  }
 }
