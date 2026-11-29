@@ -317,3 +317,13 @@ pre{background:var(--steel);border-radius:10px;padding:10px;overflow:auto}
 .arui .arcross::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#e9c46a;border-radius:50%}
 .arui .arbar{display:flex;gap:10px;width:100%}.arui .arbar .btn{flex:1}
 .arui .btn:not(.primary){background:rgba(255,255,255,.9)}
+
+/* agent mode: a quiet pill in the bar, a flat panel under it */
+.agbtn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1.5px solid var(--line);border-radius:16px;font:600 13px/1 var(--font);color:var(--ink2)}
+.agbtn i{width:7px;height:7px;border-radius:50%;background:var(--mute)}
+.agbtn[aria-pressed=true]{border-color:var(--ink);color:var(--ink)}.agbtn[aria-pressed=true] i{background:var(--brass,#a77b2c)}
+.agpanel{padding:16px;border-bottom:1px solid var(--line);background:var(--bg);display:grid;gap:12px;max-width:560px;margin:0 auto}
+.agpanel h2{font:600 17px/1.2 var(--font);margin:0}
+.agsw{display:flex;gap:10px;align-items:center;font-size:16px}.agsw input{width:22px;height:22px;accent-color:var(--ink)}
+.agf{display:grid;gap:6px;font-size:14px;color:var(--ink2)}.agf input{font:15px/1.2 var(--mono,monospace);padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-width:0}
+.agnote{font-size:13.5px;line-height:1.45;color:var(--ink2);margin:0}.agnote a{color:var(--ink)}

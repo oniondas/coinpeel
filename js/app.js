@@ -1,4 +1,5 @@
 // CoinPeel v2 app: Sell (4 picture steps) · Fit Twin · Doorstep. Everything runs in the browser.
+import { agentConf, setAgentConf, agentLook, agentPlan, smallJpeg, toN } from './agent.js';
 import { measure, COINS, combineBurst, thicknessFix } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
@@ -356,6 +357,40 @@ async function addThickPhoto(file) {
   drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, true); $('#thickBtn').hidden = true; cue('ok');
   say(`${t('measured')}: ${Math.max(L, W)} × ${Math.min(L, W)} cm, ${t('height')} ${r.height_cm} cm`);
 }
+// Agent mode (off by default; see agent.js). After our own reading, a vision model looks once and, where it sees a
+// different coin, outline or item type, our math measures again from its box, coin and tap point (the hand-fix path).
+let agentFor = -1;
+function agentPaint() { const c = agentConf(); $('#agBtn').setAttribute('aria-pressed', String(c.on)); }
+function initAgent() {
+  const panel = $('#agPanel'), c0 = agentConf(); agentPaint();
+  $('#agBtn').onclick = () => { const open = panel.hidden; panel.hidden = !open; $('#agBtn').setAttribute('aria-expanded', String(open));
+    if (open) { const c = agentConf(); $('#agOn').checked = c.on || !c.key; $('#agKey').value = c.key; $('#agModel').value = c.model; } };
+  $('#agSave').onclick = () => { const key = $('#agKey').value.trim(); setAgentConf({ on: $('#agOn').checked && !!key, key, model: $('#agModel').value.trim() || c0.model });
+    panel.hidden = true; $('#agBtn').setAttribute('aria-expanded', 'false'); agentPaint(); if (agentConf().on && S.m && !S.m.agent) { agentFor = -1; agentSteer(S.m); } };
+}
+async function agentSteer(m0) {
+  const conf = agentConf(); if (!conf.on || !S.photo || !S.img || agentFor === measTok) return;
+  const tok = measTok; agentFor = tok;
+  const W = S.img.width, H = S.img.height, a = m0.ok ? adjInit(m0) : null, ours = a ? { box: a.box, coin: a.coin } : null;
+  const hint = $('#adjHint'), wasHint = hint.hidden; hint.hidden = false; hint.textContent = t('ag_checking');
+  const res = await agentLook(smallJpeg(S.photo), ours && { coin_box_2d: toN({ x0: a.coin.cx - a.coin.r, y0: a.coin.cy - a.coin.r, x1: a.coin.cx + a.coin.r, y1: a.coin.cy + a.coin.r }, W, H), item_box_2d: toN(a.box, W, H), kind: m0.kind }, conf);
+  if (tok !== measTok || S.m !== m0) return;
+  if (hint.textContent === t('ag_checking')) hint.hidden = wasHint && !S.adj?.on;
+  if (res.error || !res.look) { toast(`${t('ag_off')} (${res.error || 'no answer'})`); return; }
+  const plan = agentPlan(res.look, ours, m0, W, H), rec = { model: conf.model, why: plan.why, ms: res.ms, ...res.cost };
+  const tail = `₹${res.cost.inr} · ${(res.ms / 1000).toFixed(1)} s`, spread = plan.laid_ok === false && /^(top|bottom)$/.test(plan.kind || m0.kind) ? ` ${t('ag_spread')}.` : '';
+  if (plan.action === 'retake') { S.m = { ...m0, agent: rec }; $('#gate1').innerHTML = verdictHTML('warn', t('retake'), esc(`${plan.why} · ${tail}`)); say(plan.why); return; }
+  if (plan.action === 'keep') { S.m = { ...m0, agent: rec }; $('#gate1').innerHTML = verdictHTML('ok', t('ag_ok'), esc(tail + spread)); return; }
+  if (plan.kind && !S.kind) S.kind = plan.kind;
+  S.adj = { on: true, box: plan.box, coin: plan.coin, tap: plan.tap, agent: true };
+  await runMarked(); if (tok !== measTok) return;
+  adjSet(false); const m1 = S.m;
+  if (!m1?.ok && m0.ok) { S.kind = null; afterMeasure(m0, true); S.m = { ...m0, agent: { ...rec, why: rec.why + ',kept_ours' } }; $('#gate1').innerHTML = verdictHTML('ok', t('ag_off'), esc(tail)); return; }
+  S.m = { ...m1, surface: m1.surface === 'marked' ? 'agent' : m1.surface, agent: rec }; showChips($('#mChips'), S.m, false); arShow();
+  const what = plan.why.split(',').map((w) => t(`ag_${w}`)).join(', ');
+  $('#gate1').innerHTML = m1.ok ? verdictHTML('ok', `${t('ag_fixed')}: ${what}`, esc(tail + spread)) : $('#gate1').innerHTML;
+  if (m1.ok) say(`${t('ag_fixed')}: ${what}. ` + measureChips(S.m).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', '));
+}
 // AR + coin (phones with ARCore): two independent rulers, fused by default. Where immersive AR is missing the coin
 // stands alone. WebXR needs a tap to start, so after each measurement the main button becomes "Confirm with AR".
 let arOk = false;
@@ -388,6 +423,7 @@ async function runAR() {
   } catch (e) { console.warn('AR failed', e); $('#arUi').hidden = true; toast(t('camRetry')); }
 }
 function initAdjust() {
+  initAgent();
   import('./ar.js').then((a) => a.arSupported()).then((ok) => { arOk = ok; arShow(); }).catch(() => {});
   $('#arBtn').onclick = runAR;
   const svg = $('#adj1'); let drag = null;
@@ -475,7 +511,7 @@ function afterMeasure(m, marked, src = null) {
     if (!marked) say((hard ? t('retake') : t('markit')) + '. ' + S.m.reason);
     // anything but a blurred or steep photo can be rescued by marking it: open the handles right away
     if (!hard && !S.adj?.on) { adjSet(true, t('markit')); adjLive(); }
-    arShow();
+    arShow(); if (!marked && !hard) agentSteer(m);
     $('#adjRow').hidden = hard; $('#mChips').innerHTML = marked ? $('#mChips').innerHTML : '';
     if (S.step !== 1) openStep(1, false); markDone(); ledger(); return;
   }
@@ -488,6 +524,7 @@ function afterMeasure(m, marked, src = null) {
   S.t.measure = S.m.ms;
   if (S.sampleSay) { renderSayings(); if (src) { $('#said').value = S.sampleSay; renderTokens(); } }
   markDone(); ledger();
+  if (!marked) agentSteer(m);
   if (!marked) say(`${t('measured')}: ` + measureChips(S.m).map(([, v, l]) => (l.includes('"') ? `${t('size')} ${v}` : `${l.replace(/ ?cm$/, '')} ${v} cm`)).join(', ') + (check ? '. ' + t('checkol') : ''));
 }
 

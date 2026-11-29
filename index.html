@@ -23,8 +23,17 @@
     <span>Coin<b>Peel</b></span>
   </a>
   <div class="langs" role="group" aria-label="Language" id="langs"></div>
+  <button class="agbtn" id="agBtn" type="button" aria-pressed="false" aria-expanded="false" aria-controls="agPanel"><i></i><span data-t="ag"></span></button>
   <button class="iconbtn" id="voiceBtn" type="button" aria-label="Voice guide"></button>
 </header>
+<section class="agpanel" id="agPanel" hidden aria-labelledby="agH">
+  <h2 id="agH" data-t="ag_title"></h2>
+  <label class="agsw"><input type="checkbox" id="agOn"><span data-t="ag_on"></span></label>
+  <label class="agf"><span data-t="ag_key"></span><input type="password" id="agKey" autocomplete="off" spellcheck="false" inputmode="text"></label>
+  <label class="agf"><span data-t="ag_model"></span><input type="text" id="agModel" autocomplete="off" spellcheck="false"></label>
+  <p class="agnote"><span data-t="ag_note"></span> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" data-t="ag_get"></a></p>
+  <button class="btn primary" id="agSave" type="button"><span data-t="ag_save"></span></button>
+</section>
 
 <nav class="modes" id="modes" aria-label="Mode">
     <a href="#sell" data-tab="sell"><span class="mi" data-icon="tag"></span><span class="ml" data-t="tab_sell"></span></a>
