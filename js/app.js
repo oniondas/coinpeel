@@ -435,8 +435,8 @@ async function agentSteer(m0, quietFallback = () => {}) {
   if (res.error || !res.look) { steps.length = 0; $('#gate1').innerHTML = ''; console.warn('agent off', res.error); quietFallback(); return; }   // on-device result stands, said once   // on-device result stands, quietly
   calls++; cost = addCost(cost, res.cost); fin(x, 'ok'); laid = res.look.laid_ok; if (res.replay) conf.used_replay = true;
   let plan = agentPlan(res.look, ours, m0, W, H);
-  if (plan.action === 'retake') { S.m = { ...m0, agent: record(plan.why) }; head.html = verdictHTML('warn', t('retake'), esc(`${plan.why} · ${tail()}`)); trace(); say(plan.why); return; }
-  if (plan.action === 'keep') { S.m = { ...m0, agent: record('agrees') }; head.html = verdictHTML('ok', t('ag_ok'), esc(tail())); trace(); say(`${t('ag_ok')}. ${spoken(S.m)}`); return; }
+  if (plan.action === 'retake') { S.m = { ...m0, agent: record(plan.why) }; ledger(); head.html = verdictHTML('warn', t('retake'), esc(`${plan.why} · ${tail()}`)); trace(); say(plan.why); return; }
+  if (plan.action === 'keep') { S.m = { ...m0, agent: record('agrees') }; ledger(); head.html = verdictHTML('ok', t('ag_ok'), esc(tail())); trace(); say(`${t('ag_ok')}. ${spoken(S.m)}`); return; }
   // MEASURE from the agent's hints, CHECK the drawn outline, FIX at most once more
   for (let round = 0; plan.action === 'remeasure' && round < 2; round++) {
     plan.why.split(',').forEach((w) => fixed.add(w));
@@ -457,7 +457,7 @@ async function agentSteer(m0, quietFallback = () => {}) {
     fin(x, 'fix', `${t('ag_check')}: ${plan.problem || plan.why.split(',').map((w) => t(`ag_${w}`)).join(', ')}`); lastOk = false;
   }
   const m1 = S.m; if (!m1?.ok) return;
-  S.m = { ...m1, agent: record([...fixed].join(',') + (lastOk ? ',checked' : '')) }; showChips($('#mChips'), S.m, false); arShow();
+  S.m = { ...m1, agent: record([...fixed].join(',') + (lastOk ? ',checked' : '')) }; ledger(); showChips($('#mChips'), S.m, false); arShow();
   const what = [...fixed].map((w) => t(`ag_${w}`)).join(', '), spread = laid === false && /^(top|bottom)$/.test(m1.kind) ? ` ${t('ag_spread')}.` : '';
   if (lastOk === false) { head.html = verdictHTML('warn', t('ag_unsure'), esc(tail())); trace(); adjSet(true, t('checkol')); say(t('ag_unsure')); return; }
   head.html = verdictHTML('ok', `${t('ag_fixed')}: ${what}`, esc(tail() + spread)); trace();
@@ -533,7 +533,8 @@ function initAdjust() {
 // Let the browser paint (the photo and the scan line) before the measurement takes the main thread. The scan line is a
 // transform animation, so it keeps moving on the compositor while OpenCV works.
 const paintTick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 40)));
-let measTok = 0;
+let measTok = 0, sampleCacheP = null;
+const sampleCache = () => (sampleCacheP = sampleCacheP || fetch('js/sample_cache.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
 async function runMeasure(src, gravity = null, frames = null) {
   const tok = ++measTok, shot = $('#shot1');
   if (src) {
@@ -551,6 +552,10 @@ async function runMeasure(src, gravity = null, frames = null) {
   if (src && booted) { const y = $('#dots').getBoundingClientRect().top; window.scrollTo({ top: Math.max(0, scrollY + y - 64), behavior: calm() ? 'auto' : 'smooth' }); }
   early = src && agentWill() ? { tok, p: startLook(tok) } : null;
   let m;
+  // Sample photos: the result this exact code gave on this exact photo (matched by its SHA-256) is shown at once and
+  // labelled "saved run"; the agent still runs live. Any photo of the seller's own is always measured on the phone.
+  const saved = src && typeof src === 'string' ? (await sampleCache())[S.hash] : null;
+  if (saved && !S.coinHint && !S.kind) { await paintTick(); if (tok !== measTok) return; shot.classList.remove('busy'); afterMeasure({ ...structuredClone(saved), cached: true }, false, src); return; }
   try {
     const { cv } = await getCv(); await paintTick(); if (tok !== measTok) return;
     const im = S.imgFull || S.img, k = im.width / S.img.width;
@@ -859,7 +864,8 @@ function closeCamera() { stream?.getTracks().forEach((tr) => tr.stop()); stream 
 
 function ledger() {
   const s = S.t, ms = (x) => (x == null ? '—' : `${x} ms`);
-  $('#ledger').innerHTML = `<span>Measured in <b>${ms(s.measure)}</b></span><span>AI check <b>${ms(s.peel)}</b> on this phone</span><span><b>0</b> server calls</span><span><b>₹0.00</b> per listing</span>`;
+  const ag = S.m?.agent, saved = S.m?.cached ? ' (saved run on this sample)' : '';
+  $('#ledger').innerHTML = `<span>Measured in <b>${ms(s.measure)}</b>${saved}</span><span>AI check <b>${ms(s.peel)}</b> on this phone</span><span><b>${ag?.calls || 0}</b> server calls${ag ? ' (Claude Haiku agent)' : ''}</span><span><b>₹${(ag?.inr || 0).toFixed(2)}</b> per listing</span>`;
 }
 
 // ---------------- BUYER: product, Fit Twin, Doorstep ----------------

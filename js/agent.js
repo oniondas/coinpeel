@@ -86,7 +86,9 @@ export function agentPlan(look, ours, m, W, H) {
   const item = fromN(look.item, W, H), pad = 0.03 * Math.max(item.x1 - item.x0, item.y1 - item.y0);
   const box = { x0: Math.max(0, item.x0 - pad), y0: Math.max(0, item.y0 - pad), x1: Math.min(W, item.x1 + pad), y1: Math.min(H, item.y1 + pad) };
   const tap = look.point ? { x: look.point[1] / 1000 * W, y: look.point[0] / 1000 * H } : null;
-  const kind = look.type && look.type !== m?.kind && !(['rect', 'round'].includes(look.type) && m?.kind === 'flat') ? look.type : null;
+  // top vs bottom is the phone's call (garment shape + on-device model): seen from Haiku, a long kurta read as "bottom"
+  const garments = ['top', 'bottom'], keepGarment = garments.includes(m?.kind) && garments.includes(look.type);
+  const kind = look.type && look.type !== m?.kind && !keepGarment && !(['rect', 'round'].includes(look.type) && m?.kind === 'flat') ? look.type : null;
   const coinOff = !ours || Math.hypot(ours.coin.cx - coin.cx, ours.coin.cy - coin.cy) > Math.max(ours.coin.r, coin.r);
   const boxOff = !ours || iou(toN(ours.box, W, H), toN(box, W, H)) < 0.8;
   const why = [];
