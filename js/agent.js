@@ -3,14 +3,15 @@
 // our own geometry (the same box / coin / tap path as a hand fix), so every number stays deterministic and checkable.
 // One small call per photo (768 px JPEG ≈ 260 image tokens). No key, offline, or any error: the on-device result stands.
 
-export const AGENT = { model: 'gemini-3.5-flash-lite', inrPerUsd: 88, side: 768 };
-// Fast: Flash-Lite (published prices). Precise: Google's embodied-reasoning model, built for pointing and boxes in
+export const AGENT = { model: 'gemini-3.1-flash-lite', inrPerUsd: 88, side: 768 };
+// Fast: 3.1 Flash-Lite (published prices; in a 29 Nov bench on real photos: 2.2 s, well-formed points every run,
+// where 3.5 Flash-Lite often returned a point as a box). Precise: Google's embodied-reasoning model, built for pointing and boxes in
 // 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
-export const MODELS = { 'gemini-3.5-flash-lite': { tag: 'fast', usdIn: 0.30, usdOut: 2.50 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
+export const MODELS = { 'gemini-3.1-flash-lite': { tag: 'fast', usdIn: 0.25, usdOut: 1.50 }, 'gemini-robotics-er-2-preview': { tag: 'precise' } };
 const KEY = 'cp_agent', TYPES = ['top', 'bottom', 'bent', 'flat', 'round', 'rect'];
 
 export function agentConf() {
-  try { const c = JSON.parse(localStorage.getItem(KEY) || '{}'); return { on: !!c.on && !!c.key, key: c.key || '', model: c.model || AGENT.model }; } catch (_) { return { on: false, key: '', model: AGENT.model }; }
+  try { const c = JSON.parse(localStorage.getItem(KEY) || '{}'); return { on: !!c.on && !!c.key, key: c.key || '', model: MODELS[c.model] ? c.model : AGENT.model }; } catch (_) { return { on: false, key: '', model: AGENT.model }; }
 }
 export function setAgentConf(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (_) { /* private mode */ } }
 
@@ -85,10 +86,12 @@ export function smallJpeg(canvas, side = AGENT.side) {
 export async function agentLook(b64, ours, conf, fetchFn = fetch) {
   const t0 = performance.now(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
   try {
-    const r = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(conf.model)}:generateContent`, {
+    const call = () => fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(conf.model)}:generateContent`, {
       method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': conf.key },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: PROMPT(ours) }] }],
         generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) });
+    let r = await call();   // a busy model (503/429/500) gets one more try after a short pause
+    if ([429, 500, 503].includes(r.status)) { await new Promise((ok) => setTimeout(ok, 700)); r = await call(); }
     if (!r.ok) return { error: `HTTP ${r.status}`, ms: Math.round(performance.now() - t0) };
     const j = await r.json(), text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
     return { look: parseLook(text), cost: costOf(j?.usageMetadata, conf.model), ms: Math.round(performance.now() - t0) };

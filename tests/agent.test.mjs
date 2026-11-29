@@ -31,3 +31,11 @@ test('real Flash-Lite answer (29 Nov) gave item_point as a 4-value box: its cent
   const l = parseLook(JSON.stringify({ coin_box_2d: [394, 423, 461, 513], item_box_2d: [493, 365, 758, 616], item_point: [616, 426, 687, 458], item_type: 'rect' }));
   assert.deepEqual(l.point, [651.5, 442]);
 });
+test('a 503 gets one retry; a second failure falls back cleanly', async () => {
+  const { agentLook } = await import('../js/agent.js'); let n = 0;
+  const ok = { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"coin_box_2d":[1,1,5,5],"item_box_2d":[10,10,50,50],"item_type":"rect"}' }] } }], usageMetadata: { promptTokenCount: 1417, candidatesTokenCount: 140 } }) };
+  const r = await agentLook('x', null, { model: 'gemini-3.1-flash-lite', key: 'k' }, async () => (++n === 1 ? { ok: false, status: 503 } : ok));
+  assert.equal(n, 2); assert.ok(r.look?.item); assert.ok(r.cost.inr > 0.03 && r.cost.inr < 0.06, `₹${r.cost.inr}`);
+  n = 0; const f = await agentLook('x', null, { model: 'gemini-3.1-flash-lite', key: 'k' }, async () => { n++; return { ok: false, status: 503 }; });
+  assert.equal(n, 2); assert.equal(f.error, 'HTTP 503');
+});

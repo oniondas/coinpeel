@@ -364,7 +364,7 @@ function agentPaint() { const c = agentConf(); $('#agBtn').setAttribute('aria-pr
 function initAgent() {
   const panel = $('#agPanel'), c0 = agentConf(); agentPaint();
   $('#agBtn').onclick = () => { const open = panel.hidden; panel.hidden = !open; $('#agBtn').setAttribute('aria-expanded', String(open));
-    if (open) { const c = agentConf(); $('#agOn').checked = c.on || !c.key; $('#agKey').value = c.key; $('#agModel').value = MODELS[c.model] ? c.model : 'gemini-3.5-flash-lite'; } };
+    if (open) { const c = agentConf(); $('#agOn').checked = c.on || !c.key; $('#agKey').value = c.key; $('#agModel').value = c.model; } };
   $('#agSave').onclick = () => { const key = $('#agKey').value.trim(); setAgentConf({ on: $('#agOn').checked && !!key, key, model: $('#agModel').value.trim() || c0.model });
     panel.hidden = true; $('#agBtn').setAttribute('aria-expanded', 'false'); agentPaint(); if (agentConf().on && S.m && !S.m.agent) { agentFor = -1; agentSteer(S.m); } };
 }
