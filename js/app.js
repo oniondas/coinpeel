@@ -17,8 +17,8 @@ const f1 = (x) => +(+x).toFixed(1);
 const now = () => performance.now();
 
 const SAMPLES = [
-  { file: 'samples/demo/tee_floor.jpg', label: 'Real: tee', say: 'Cotton T-shirt, size M, Rs 349' },
-  { file: 'samples/demo/boxers_floor.jpg', label: 'Real: boxers', say: 'Cotton boxer shorts, size M, Rs 199' },
+  { file: 'samples/demo/tee_floor.jpg', label: 'Real: tee', say: 'Blue cotton T-shirt, Rs 349' },
+  { file: 'samples/demo/boxers_floor.jpg', label: 'Real: boxers', say: 'Blue cotton boxer shorts, Rs 199' },
   { file: 'samples/demo/busy_sheet.jpg', label: 'Real: busy sheet', say: 'Raspberry Pi case, black, 10 by 7 cm, Rs 499' },
   { file: 'samples/demo/tshirt_marble.jpg', label: 'Real: T-shirt', say: 'Cotton polo T-shirt, size M, Rs 399' },
   { file: 'samples/demo/pibox_paper_b.jpg', label: 'Real: Pi case', say: 'Raspberry Pi case, black, 10 by 7 cm, Rs 499' },
