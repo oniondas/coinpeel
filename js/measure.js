@@ -38,7 +38,7 @@ function quantile(arr, q) { const a = Float64Array.from(arr).sort(); return a.le
 function measureCore(cv, img, opts = {}) {
   const coinMm = opts.coinMm || 27.0;
   const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const mats = [];
+  const mats = []; let surf = null;   // the surface's colour (photo border), for the app to recognise a surface it has seen
   const keep = (m) => (mats.push(m), m);
   try {
     let src = keep(cv.matFromImageData(img)); const full = src;
@@ -62,7 +62,7 @@ function measureCore(cv, img, opts = {}) {
     for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
       if (x < bw || y < bw || x >= W - bw || y >= H - bw) { const i = y * W + x; bl.push(L[i]); ba.push(A[i]); bb.push(B[i]); bidx.push(i); }
     }
-    const mL = median(bl), mA = median(ba), mB = median(bb);
+    const mL = median(bl), mA = median(ba), mB = median(bb); surf = [mL, mA, mB].map((x) => +x.toFixed(1));
     // Background may have a lighting gradient: fit L = c0 + c1*x + c2*y on border pixels (least squares, 3x3).
     let sxx = 0, sxy = 0, syy = 0, sx = 0, sy = 0, n = 0, sl = 0, sxl = 0, syl = 0;
     for (const i of bidx) { const x = (i % W) / W, y = Math.floor(i / W) / H, l = L[i]; if (Math.abs(l - mL) > 25) continue; n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sl += l; sxl += x * l; syl += y * l; }
@@ -490,6 +490,12 @@ function measureCore(cv, img, opts = {}) {
     if (levelGap != null && levelGap > 10) flags.push({ id: 'not_level', sev: 2, why: `The coin says the surface is tilted ${levelGap.toFixed(0)}° but the phone's level sensor disagrees: the coin may not be lying flat, or the surface slopes. Lay the coin flat on the same surface as the item and retake.` });
     if (!g && tiltDeg > 12 && plane.status !== 'pass') flags.push({ id: 'tilt_unverified', sev: 1, why: `Photo taken about ${tiltDeg.toFixed(0)}° off straight-down, from the gallery: we can't confirm the coin lies flat. Use the camera button for a checked measurement.` });
     if (ambErr > 4) flags.push({ id: 'tilt_ambiguous', sev: 1, why: `Tilted photo without the phone's level sensor: size is ±${errPct.toFixed(0)}%. Retake with the camera button, held flatter.` });
+    // ---- Scale cross-check from other coins in the photo (₹1, ₹2, ₹5, ₹10, ₹20) ----
+    // Each other round, solid blob of coin size is read with the reference coin's scale. If it comes out at a real Indian
+    // coin size, it confirms the scale. If it only fits when the reference is a different coin, the seller probably
+    // picked the wrong coin in the list: say which one fits.
+    const xcheck = coinCrossCheck(cands.filter((b) => b !== coin && !(coin.parts || []).includes(b) && b !== prod), coin, coinMm);
+    if (xcheck?.status === 'mismatch') flags.push({ id: 'coin_mismatch', sev: 2, why: `Another coin in the photo reads ${xcheck.other_mm} mm with this scale, which is no Indian coin. It fits if your reference coin is ${xcheck.fits_mm.map(coinName).join(' or ')}: check the coin chosen in the list.` });
     const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     return {
       ok: true,
@@ -497,6 +503,7 @@ function measureCore(cv, img, opts = {}) {
       body_width_cm: +bodyWidthCm.toFixed(1), garment_length_cm: +garmentLenCm.toFixed(1), garment_like: garmentLike, area_cm2: +(Math.abs(polyArea(P)) / 100).toFixed(0),
       tilt_deg: +tiltDeg.toFixed(1), stretch: +stretch.toFixed(3), px_per_mm: +pxPerMm.toFixed(3), correction: how, coin_found: how0,
       level_gap_deg: levelGap == null ? null : +levelGap.toFixed(1), same_plane: plane.status, flags,
+      ...(xcheck ? { coin_check: xcheck } : {}), surface_lab: surf,
       err_parts: { round: +roundErr.toFixed(1), rim: +rimErr.toFixed(2), focal: +focalErr.toFixed(2), angle: +dirErr.toFixed(2), ambiguity: +ambErr.toFixed(2) },
       outline_mm: P.filter((_, i) => i % Math.max(1, Math.floor(P.length / 48)) === 0).map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]),
       err_pct: +errPct.toFixed(1), blur: +blur.toFixed(0), colour_lab: colourLab.map((x) => +x.toFixed(1)), colour_rgb: colourRgb,
@@ -512,7 +519,7 @@ function measureCore(cv, img, opts = {}) {
     for (const m of mats) { try { m.delete(); } catch (_) { /* already freed */ } }
   }
 
-  function fail(gate, msg, extra = {}) { return { ok: false, gate, reason: msg, ...extra }; }
+  function fail(gate, msg, extra = {}) { return { ok: false, gate, reason: msg, surface_lab: surf, ...extra }; }
 }
 
 function refineCoin(cv, dist, W, H, ell) {
@@ -938,12 +945,12 @@ export function measure(cv, img, opts = {}) {
   try {
     if (fg.paper) {
       const r1 = measureCore(cv, fg.paper, { ...opts, noFallback: true, _snapAt: 0.12 });
-      if (r1.ok && r1.err_pct <= 6) return { ...r1, surface: 'sheet', ms: r1.ms + fg.ms };
+      if (r1.ok && r1.err_pct <= 6) return { ...r1, surface: 'sheet', ms: r1.ms + fg.ms, surface_lab: r0.surface_lab };
     }
     if (fg.mask) {
       const r2 = measureCore(cv, img, { ...opts, noFallback: true, _mask: fg.mask });
       // a colour model on a print can glue a printed shape onto the item: answer, but ask the seller to check the outline
-      if (r2.ok && r2.err_pct <= 6) return { ...r2, surface: 'print', ms: r2.ms + fg.ms, err_pct: +(r2.err_pct + 0.8).toFixed(1),
+      if (r2.ok && r2.err_pct <= 6) return { ...r2, surface: 'print', ms: r2.ms + fg.ms, surface_lab: r0.surface_lab, err_pct: +(r2.err_pct + 0.8).toFixed(1),
         flags: [...(r2.flags || []), { id: 'check_outline', sev: 1, why: 'Busy surface: check the green outline. If it is off, drag the box to fit the item.' }] };
     }
   } catch (e) { /* keep the first answer */ }
@@ -1080,3 +1087,41 @@ function measureInBox(cv, img, opts) {
 
 // GrabCut starts its colour clusters from random picks: a fixed seed makes every run on the same photo give the same answer
 function seedRng(cv) { try { cv.setRNGSeed(20261129); } catch (_) { /* older builds */ } }
+
+// Indian coin diameters in mm (both series): ₹1 20 / 21.93, ₹2 23 / 25, ₹5 23 / 25, ₹10 27, ₹20 27
+const COIN_MM = [20, 21.93, 23, 25, 27];
+function coinCrossCheck(others, coin, coinMm) {
+  const dMain = Math.max(coin.ell.size.width, coin.ell.size.height);
+  const near = (mm) => COIN_MM.reduce((b, c) => (Math.abs(c / mm - 1) < Math.abs(b / mm - 1) ? c : b), COIN_MM[0]);
+  // coin-sized round things only: between a ₹1 and a ₹10 relative to the reference, whatever the reference is
+  const cand = others.filter((b) => b.ell && b.score > 0.85).map((b) => Math.max(b.ell.size.width, b.ell.size.height) / dMain).filter((r) => r > 0.68 && r < 1.42);
+  if (!cand.length) return null;
+  const r = cand[0], mm = +(r * coinMm).toFixed(1), fit = near(mm);
+  // tilt and rim noise: ~1.5% per coin; real coin sizes are 4-9% apart
+  if (Math.abs(fit / mm - 1) < 0.025) return { status: 'ok', other_mm: mm, matches_mm: fit };
+  // which reference size would make both coins real coins?
+  const fits = []; for (const ref of COIN_MM) { const o = r * ref, f = near(o); const e = Math.abs(f / o - 1); if (e < 0.02 && ref !== coinMm) fits.push({ ref, e }); }
+  // more than one size can fit (₹10 with a ₹5, or a ₹1 with a ₹1): the common ₹10 first, then by closeness
+  fits.sort((a, b) => (b.ref === 27) - (a.ref === 27) || a.e - b.e);
+  if (fits.length) return { status: 'mismatch', other_mm: mm, suggest_mm: fits[0].ref, fits_mm: fits.slice(0, 2).map((f) => f.ref) };
+  return { status: 'unclear', other_mm: mm };
+}
+const coinName = (mm) => ({ 27: 'a ₹10 (27 mm)', 25: 'a ₹5 of 2019 or ₹2 of 2011 (25 mm)', 23: 'a ₹5 of 2011 or ₹2 of 2019 (23 mm)', 21.93: 'a ₹1 of 2011 (21.9 mm)', 20: 'a ₹1 of 2019 (20 mm)' })[mm] || `${mm} mm`;
+
+// ---- Burst: the camera grabs a few viewfinder frames around the shutter. Each is measured; the numbers shown are the
+// median over the photo and the frames (one shaky frame cannot move the median), and their spread joins the error. ----
+const med = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2; };
+export function combineBurst(main, frames) {
+  const same = (frames || []).filter((f) => f && f.ok && (f.kind || null) === (main.kind || null));
+  if (!main?.ok || !same.length) return main;
+  const all = [main, ...same], r1 = (x) => +x.toFixed(1), out = { ...main };
+  for (const k of ['length_cm', 'width_cm', 'body_width_cm', 'garment_length_cm']) if (typeof main[k] === 'number') out[k] = r1(med(all.map((m) => m[k]).filter((v) => typeof v === 'number')));
+  if (main.measures) { out.measures = { ...main.measures }; for (const k of Object.keys(main.measures)) { const v = all.map((m) => m.measures?.[k]).filter((x) => typeof x === 'number'); if (v.length) out.measures[k] = r1(med(v)); } }
+  if (main.box_cm) out.box_cm = [0, 1].map((i) => r1(med(all.filter((m) => m.box_cm).map((m) => m.box_cm[i]))));
+  if (main.overlay?.lines && out.measures) out.overlay = { ...main.overlay, lines: main.overlay.lines.map((l) => ({ ...l, cm: out.measures[`${l.name}_cm`] ?? l.cm })) };
+  // spread: the largest relative difference of length or width from the median, over the readings
+  const spread = Math.max(...['length_cm', 'width_cm'].map((k) => Math.max(...all.map((m) => Math.abs(m[k] / out[k] - 1))))) * 100;
+  out.burst = { n: all.length, spread: r1(spread) };
+  out.err_pct = r1(Math.max(main.err_pct, spread));
+  return out;
+}

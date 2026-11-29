@@ -1,5 +1,5 @@
 // CoinPeel v2 app: Sell (4 picture steps) · Fit Twin · Doorstep. Everything runs in the browser.
-import { measure, COINS } from './measure.js';
+import { measure, COINS, combineBurst } from './measure.js';
 import { parseClaims } from './claims.js';
 import { verify, applyFixes, colourFamily, COLOUR_HI, sizeFromWidth, SIZE_CHART } from './verify.js';
 import { loadPeel, peel, peelState, cloudPeel } from './peel.js';
@@ -176,7 +176,7 @@ function chipsFor(m) {
   const fam = colourFamily(m.colour_lab), cells = measureChips(m);
   const cell = ([, v, l], i) => { const inch = l.includes('"'), lab = inch ? t('size') : (l.replace(/ ?cm$/, '').replace(/\s*\(.*\)/, '') || t('measured'));
     return `<div class="cell" style="--d:${(i * 0.07).toFixed(2)}s"><span class="lbl">${esc(lab)}</span><b>${esc(v)}</b><small>${inch ? esc(l.split(' ')[0]) : 'cm'}</small></div>`; };
-  return cells.map(cell).join('') + `<div class="foot"><span class="swatch" style="background:${rgbCss(m)}"></span><span>${esc(getLang() === 'hi' ? COLOUR_HI[fam] : fam)}</span><span>·</span><span>${m.tilt_deg}° ${esc(t('tiltfixed'))}</span><span>·</span><span class="ok">±${m.err_pct}%</span></div>`;
+  return cells.map(cell).join('') + `<div class="foot"><span class="swatch" style="background:${rgbCss(m)}"></span><span>${esc(getLang() === 'hi' ? COLOUR_HI[fam] : fam)}</span><span>·</span><span>${m.tilt_deg}° ${esc(t('tiltfixed'))}</span><span>·</span><span class="ok">±${m.err_pct}%</span>${m.burst ? `<span>·</span><span>${m.burst.n} ${esc(t('frames'))}</span>` : ''}${m.coin_check?.status === 'ok' ? `<span>·</span><span class="ok">✓ ${esc(t('coinok'))}</span>` : ''}</div>`;
 }
 function showChips(el, m, animate = true, footOnly = false) {
   el.style.setProperty('--n', measureChips(m).length); el.innerHTML = chipsFor(m);
@@ -328,10 +328,18 @@ async function runMarked() {
   } catch (e) { m = { ok: false, gate: 'box', reason: 'Could not read the marked area. Draw the box again.' }; }
   if (tok !== adjTok) return;
   shot.classList.remove('busy'); afterMeasure(m, true);
+  if (m.ok && S.adj.touched && !S.adj.learned) { S.adj.learned = true; learnFix(m); }
   // the circle follows the rim the measurement found, so the seller sees where the coin really is
   if (m.ok && !m.coin_moved) { const c = m.overlay.coin, s = 1 / k; S.adj.coin = { cx: c.cx / m.overlay.scale * s, cy: c.cy / m.overlay.scale * s, r: (c.w + c.h) / 4 / m.overlay.scale * s }; }
   adjDraw();
 }
+// Learning from fixes, on this phone only: each time the seller corrects a photo by hand, the surface's colour is kept
+// (no photo, no numbers). On a surface where they had to fix it twice before, Adjust opens by itself. Deterministic:
+// the same history and the same photo always give the same behaviour.
+const FIXKEY = 'cp_fixes';
+function readFixes() { try { const a = JSON.parse(localStorage.getItem(FIXKEY) || '[]'); return Array.isArray(a) ? a.filter((f) => Array.isArray(f?.lab) && f.lab.length === 3) : []; } catch (_) { return []; } }
+function learnFix(m) { const lab = m.surface_lab; if (!lab) return; try { localStorage.setItem(FIXKEY, JSON.stringify([...readFixes(), { lab, kind: S.kind || null }].slice(-30))); } catch (_) { /* private mode */ } }
+function fixesHere(m) { const lab = m?.surface_lab; if (!lab) return 0; return readFixes().filter((f) => Math.hypot(f.lab[0] - lab[0], f.lab[1] - lab[1], f.lab[2] - lab[2]) < 8).length; }
 function initAdjust() {
   const svg = $('#adj1'); let drag = null;
   const pt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
@@ -349,13 +357,13 @@ function initAdjust() {
     if (drag.h[1] === 'l') b.x0 = drag.box.x0 + dx; if (drag.h[1] === 'r') b.x1 = drag.box.x1 + dx;
     if (drag.h === 'cmove') { c.cx += dx; c.cy += dy; }
     if (drag.h === 'cr') c.r = Math.max(6, Math.hypot(p.x - c.cx, p.y - c.cy));
-    a.box = { x0: clamp(b.x0, 0, W), y0: clamp(b.y0, 0, H), x1: clamp(b.x1, 0, W), y1: clamp(b.y1, 0, H) }; a.coin = c;
+    a.box = { x0: clamp(b.x0, 0, W), y0: clamp(b.y0, 0, H), x1: clamp(b.x1, 0, W), y1: clamp(b.y1, 0, H) }; a.coin = c; a.touched = true;
     adjDraw(); adjLive();
   });
   const up = (e) => {
     if (!drag) return; const d = drag; drag = null;
     // a tap (no drag) inside the box marks a spot on the item: the cut-out keeps what is connected to it
-    if (!d.moved && d.h === 'move') S.adj.tap = pt(e);
+    if (!d.moved && d.h === 'move') { S.adj.tap = pt(e); S.adj.touched = true; }
     adjDraw(); remeasureMarked();
   };
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
@@ -367,12 +375,12 @@ function initAdjust() {
 // transform animation, so it keeps moving on the compositor while OpenCV works.
 const paintTick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 40)));
 let measTok = 0;
-async function runMeasure(src, gravity = null) {
+async function runMeasure(src, gravity = null, frames = null) {
   const tok = ++measTok, shot = $('#shot1');
   if (src) {
     let ph; try { ph = await loadPhoto(src); } catch (e) { console.warn('photo not readable', e); if (tok === measTok) { toast(t('badphoto')); cue('bad'); } return; }
     const g = gravity || await sampleSensor(src); if (tok !== measTok) return;
-    S.photo = ph.canvas; S.img = ph.imageData; S.imgFull = ph.full; S.coinHint = null; S.hash = ph.hash; S.gravity = g; S.kind = null; S.cropUrl = null;
+    S.frames = frames; S.photo = ph.canvas; S.img = ph.imageData; S.imgFull = ph.full; S.coinHint = null; S.hash = ph.hash; S.gravity = g; S.kind = null; S.cropUrl = null;
   }
   if (!S.photo) return;
   // a new measurement makes the old check and the old proof stale
@@ -391,6 +399,19 @@ async function runMeasure(src, gravity = null) {
   if (tok !== measTok) return;
   shot.classList.remove('busy');
   afterMeasure(m, false, src);
+  if (m.ok && S.frames?.length) burstRefine(m, tok);
+}
+// The viewfinder frames grabbed around the shutter are measured after the first answer is on screen; the numbers then
+// settle to the median of photo and frames (see combineBurst). A frame that fails or reads another type is ignored.
+async function burstRefine(m0, tok) {
+  const { cv } = await getCv(); const res = [];
+  for (const f of S.frames) {
+    await paintTick(); if (tok !== measTok || S.m !== m0 || S.adj?.on) return;
+    try { res.push(measure(cv, f, { coinMm: COINS[$('#coinSel').value].mm, kind: measKind(S.kind) || m0.kind, ...(S.gravity ? { gravity: S.gravity } : {}), noFallback: true })); } catch (_) { /* skip */ }
+  }
+  if (tok !== measTok || S.m !== m0 || S.adj?.on) return;
+  const m = combineBurst(m0, res); if (m === m0) return;
+  m.shape = m0.shape; S.m = m; drawShot(1, S.photo, S.m, false); showChips($('#mChips'), S.m, false); renderKinds();
 }
 // After any measurement, automatic or marked by hand: draw, read out, and decide what the seller sees next.
 function afterMeasure(m, marked, src = null) {
@@ -407,10 +428,12 @@ function afterMeasure(m, marked, src = null) {
     $('#adjRow').hidden = hard; $('#mChips').innerHTML = marked ? $('#mChips').innerHTML : '';
     if (S.step !== 1) openStep(1, false); markDone(); ledger(); return;
   }
-  $('#gate1').innerHTML = '';
+  const cm = S.m.flags?.find((f) => f.id === 'coin_mismatch');
+  $('#gate1').innerHTML = cm ? verdictHTML('warn', t('coinwrong'), esc(cm.why)) : '';
   showChips($('#mChips'), S.m, !marked); cue('ok'); renderKinds(); $('#adjRow').hidden = false;
   const check = S.m.flags?.some((f) => f.id === 'check_outline');
   if (check && !S.adj?.on) adjSet(true, t('checkol'));
+  else if (!marked && !S.adj?.on && fixesHere(S.m) >= 2) adjSet(true, t('learned'));
   S.t.measure = S.m.ms;
   if (S.sampleSay) { renderSayings(); if (src) { $('#said').value = S.sampleSay; renderTokens(); } }
   markDone(); ledger();
@@ -590,7 +613,7 @@ function initCamera() {
     S.coinHint = { x: clamp((e.clientX - r.left - (r.width - c.width * k) / 2) / k, 0, c.width), y: clamp((e.clientY - r.top - (r.height - c.height * k) / 2) / k, 0, c.height) };
     runMeasure(null, S.gravity);
   });
-  $('#camBtn').onclick = () => openCamera((blob, g) => runMeasure(blob, g), 'camBtn');
+  $('#camBtn').onclick = () => openCamera((blob, g, fr) => runMeasure(blob, g, fr), 'camBtn');
   $('#camBtn2').onclick = () => openCamera((blob, g) => runBuyer(blob, g), 'camBtn2');
   $('#camIn').addEventListener('change', (e) => { if (e.target.files[0]) { S.sampleSay = null; runMeasure(e.target.files[0]); } e.target.value = ''; });
   $('#camIn2').addEventListener('change', (e) => { if (e.target.files[0]) runBuyer(e.target.files[0]); e.target.value = ''; });
@@ -622,12 +645,17 @@ async function shoot() {
   const g = gravityFromOri(ori);
   // Real-phone finding: the video stream is often only 1280x720, so a coin at t-shirt distance was ~20 px and got lost.
   // Ask the camera for a real still photo (full sensor resolution) where the browser allows it; else grab the frame.
+  // burst: two viewfinder frames just before the still (≤1600 px: enough for the coin, quick to measure)
+  const frames = [];
+  for (let i = 0; i < 2; i++) { try { const v = $('#camV'); if (!v.videoWidth) break; const k = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); const x = c.getContext('2d'); x.drawImage(v, 0, 0, c.width, c.height); frames.push(x.getImageData(0, 0, c.width, c.height)); } catch (_) { break; }
+    await new Promise((r) => setTimeout(r, 140)); }
   let blob = null;
   try { const tr = stream?.getVideoTracks()[0]; if (tr && 'ImageCapture' in window) { const ic = new ImageCapture(tr); const caps = await ic.getPhotoCapabilities().catch(() => null);
     blob = await ic.takePhoto(caps?.imageWidth?.max ? { imageWidth: caps.imageWidth.max, imageHeight: caps.imageHeight.max } : {}); } } catch (e) { console.warn('still photo unavailable, using the video frame', e); blob = null; }
   if (!blob) { const v = $('#camV'); if (!v.videoWidth) { shooting = false; return; } const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
     blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); }
-  const cb = camTarget; closeCamera(); shooting = false; if (blob) cb?.(blob, g);
+  const cb = camTarget; closeCamera(); shooting = false; if (blob) cb?.(blob, g, frames);
 }
 // Live viewfinder (level bubble, auto-shoot) needs camera access in a top-level secure page. Inside an embed (the claude.ai
 // preview) or without permission, the Camera button becomes the phone's own camera app instead: a file input with capture.

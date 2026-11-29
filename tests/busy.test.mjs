@@ -34,3 +34,20 @@ test('same photo, same answer (GrabCut seeded)', () => {
   const a = measure(cv, readImage('samples/real/pibox_paper_b.jpg'), { coinMm: 27 }), b = measure(cv, readImage('samples/real/pibox_paper_b.jpg'), { coinMm: 27 });
   assert.deepEqual([a.length_cm, a.width_cm], [b.length_cm, b.width_cm]);
 });
+// A second coin (a 25 mm ₹5 pasted onto the paper photo) checks the scale. With the wrong reference coin picked, it says so.
+test('a second coin confirms the scale, or catches the wrong coin picked', () => {
+  const img = readImage('samples/real/pibox_two_coins.jpg');
+  const ok = measure(cv, img, { coinMm: 27 }); assert.ok(ok.ok, ok.reason); assert.equal(ok.coin_check?.status, 'ok'); assert.equal(ok.coin_check.matches_mm, 25);
+  const bad = measure(cv, img, { coinMm: 23 }); assert.ok(bad.ok, bad.reason); assert.equal(bad.coin_check?.status, 'mismatch');
+  assert.ok(bad.coin_check.fits_mm.includes(27)); assert.ok(bad.flags.some((f) => f.id === 'coin_mismatch'));
+});
+import { combineBurst } from '../js/measure.js';
+test('burst: the median of photo and frames, spread joins the error, a frame of another type is ignored', () => {
+  const main = { ok: true, kind: 'top', length_cm: 70, width_cm: 50, err_pct: 2, measures: { chest_cm: 50, length_cm: 70 }, overlay: { lines: [{ name: 'chest', cm: 50 }] } };
+  const f = (c, l, kind = 'top') => ({ ok: true, kind, length_cm: l, width_cm: c, err_pct: 2, measures: { chest_cm: c, length_cm: l } });
+  const r = combineBurst(main, [f(51, 71), f(49.6, 69.5), f(80, 20, 'flat'), { ok: false }]);
+  assert.equal(r.measures.chest_cm, 50); assert.equal(r.length_cm, 70); assert.equal(r.overlay.lines[0].cm, 50); assert.equal(r.burst.n, 3);
+  const wild = combineBurst(main, [f(55, 70), f(56, 70)]);
+  assert.equal(wild.width_cm, 55); assert.ok(wild.err_pct >= 9, `err ${wild.err_pct}`);
+  assert.equal(combineBurst(main, []), main);
+});
