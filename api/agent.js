@@ -2,7 +2,6 @@
 // agent mode without a key. It forwards ONLY CoinPeel's own generateContent call (one image + one short prompt) to an
 // allowed model, from our pages, with a per-IP hourly limit and a daily cap (best effort per instance; the key's own
 // quota in Google Cloud is the hard cap). Nothing is stored or logged except counters.
-import Anthropic from '@anthropic-ai/sdk';
 export const config = { runtime: 'edge' };
 const MODELS = ['gemini-3.1-flash-lite', 'gemini-robotics-er-2-preview', 'claude-haiku-5-5'];
 const ORIGINS = [/^https:\/\/coinpeel\.bigdas\.com$/, /^https:\/\/[a-z0-9-]+\.vercel\.app$/, /^https:\/\/oniondas\.github\.io$/, /^https:\/\/raw\.githack\.com$/, /^http:\/\/localhost(:\d+)?$/];
@@ -61,17 +60,17 @@ export default async function handler(req) {
 // in Gemini's response shape, so the app parses and prices it the same way.
 async function claude(model, b64, prompt, cors, no) {
   const apiKey = process.env.ANTHROPIC_KEY; if (!apiKey) return no(503, 'claude not configured');
-  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 12000 });
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
   try {
-    const msg = await client.messages.create({
-      model, max_tokens: 1024, thinking: { type: 'disabled' }, output_config: { effort: 'low' },
-      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }],
-    });
-    const text = msg.content.filter((c) => c.type === 'text').map((c) => c.text).join('');
-    const body = { candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: msg.usage.input_tokens, candidatesTokenCount: msg.usage.output_tokens }, stop_reason: msg.stop_reason };
+    // plain HTTP: the SDK package made the Edge build fail, and this is one request
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal,
+      headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2026-10-21' },
+      body: JSON.stringify({ model, max_tokens: 1024, thinking: { type: 'disabled' }, output_config: { effort: 'low' },
+        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }] }) });
+    const msg = await r.json().catch(() => ({}));
+    if (!r.ok) return no(r.status, String(msg?.error?.message || 'claude error').slice(0, 200));
+    const text = (msg.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    const body = { candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: msg.usage?.input_tokens, candidatesTokenCount: msg.usage?.output_tokens }, stop_reason: msg.stop_reason };
     return new Response(JSON.stringify(body), { status: 200, headers: { ...cors, 'content-type': 'application/json', 'x-model': model } });
-  } catch (e) {
-    if (e instanceof Anthropic.APIError) return no(e.status || 502, e.message?.slice(0, 200) || 'claude error');
-    return no(504, 'claude timeout');
-  }
+  } catch (e) { return no(504, 'claude timeout'); } finally { clearTimeout(timer); }
 }
