@@ -5,10 +5,17 @@ Then the buyer uses the same coin to check fit before buying and the parcel at t
 
 Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), buildathon 28–29 Nov 2026
 
-- **Live prototype:** https://oniondas.github.io/coinpeel/ (any phone browser, no install)
-- **Mirror** (if Pages is down; tap "Open the page" once): https://raw.githack.com/oniondas/coinpeel/main/index.html
+### Try it in 30 seconds (no coin, no camera, no key needed)
+1. Open **https://raw.githack.com/oniondas/coinpeel/main/index.html** on any phone or laptop (tap "Open the page" once).
+2. Under **Or try a sample**, tap a photo: it is measured in a few seconds, lines drawn on the photo.
+3. Tap **Next**, say or pick a sentence ("XL cotton kurta, 40 inch chest"): the Peel checks each claim against the photo.
+4. Publish, then open **Doorstep**: the smaller kurta that was delivered is caught (−2.9 cm), the right one passes.
+
+- **Live prototype:** https://oniondas.github.io/coinpeel/ (if Pages is on) · mirror above
 - **Demo video:** see the submission link
-- **Cost:** ₹0.00 AI per listing · 0 server calls · the photo never leaves the phone
+- **Cost:** ₹0.00 per listing on the phone by default, the photo never leaves it. Optional **Agent mode**
+  (your own Gemini key): one 2-second call, about ₹0.05 a photo, to fix busy backgrounds.
+- **Two rulers:** on Android phones with ARCore, AR measures the same sides and is fused with the coin.
 
 ---
 
