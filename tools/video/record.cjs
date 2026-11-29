@@ -23,6 +23,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => full('Code to Cart · AI × E-commerce', 'The ₹10 coin<br>that stops returns.', 'Sellers lose margin to returns. The top reasons are <b>wrong size</b> and <b>"not as described"</b>. Both start in the listing.'));
   mark('title'); await sleep(6500);
   await page.evaluate(() => unfull());
+  // 2a. hard photo: agent mode. Gemini's reply is the real gemini-3.1-flash-lite answer for this photo (29 Nov),
+  // replayed so the take does not depend on the network or a key; same 2.1 s latency.
+  const agentReply = process.env.AGENT_REPLY && require('fs').readFileSync(process.env.AGENT_REPLY, 'utf8');
+  if (agentReply) {
+    await ctx.route('https://generativelanguage.googleapis.com/**', async (r) => { await sleep(2100); r.fulfill({ contentType: 'application/json', body: agentReply }); });
+    await fr().evaluate(() => localStorage.setItem('cp_agent', JSON.stringify({ on: true, key: 'demo', model: 'gemini-3.1-flash-lite' })));
+    await page.evaluate(() => cap('1 · Hard photos', 'AI looks. Our math measures.', 'A real phone photo on a busy bedsheet: on its own the phone gets confused by the hearts. <b>Agent mode</b> makes one Gemini Flash-Lite call (₹0.05, 2 s) that points at the coin and the item, then our code measures again. <span class="m">optional, the seller\'s own key</span>'));
+    mark('agent'); await sleep(2500);
+    await app.locator('#photoIn').setInputFiles(require('path').resolve(__dirname, '../../samples/real/pibox_hearts.jpg'));
+    await fr().waitForFunction(() => window.CoinPeel.S.m?.agent, null, { timeout: 180000 }); await sleep(600); await scrollTo('#stage1'); await sleep(5000);
+    await fr().evaluate(() => localStorage.removeItem('cp_agent'));
+    // 2b. perspective: top view
+    await page.evaluate(() => cap('1 · Real geometry', 'Every centimetre is checkable.', 'Shot at a 30° angle. CoinPeel undoes the perspective from the coin\'s ellipse and the level sensor. <b>Top view</b> shows the straightened photo with a 1 cm grid: <b>23.5 × 17.3 cm</b>, true size 23.4 × 17.3.'));
+    mark('top'); await fr().evaluate(() => window.scrollTo(0, 0));
+    await app.locator('#photoIn').setInputFiles(require('path').resolve(__dirname, '../../samples/tilt/p_506_book_t30.jpg'));
+    await fr().waitForFunction(() => window.CoinPeel.S.m?.ok && window.CoinPeel.S.m.tilt_deg > 20, null, { timeout: 180000 }); await sleep(600); await app.locator('#topBtn').click(); await app.locator('#topFig').waitFor({ state: 'visible', timeout: 60000 });
+    await scrollTo('#stage1'); await sleep(2500); await fr().evaluate(() => document.querySelector('#topFig').scrollIntoView({ behavior: 'smooth', block: 'center' })); await sleep(4500);
+    await app.locator('#topBtn').click(); await fr().evaluate(() => window.scrollTo(0, 0)); await sleep(400);
+  }
   // 2. measure
   await page.evaluate(() => cap('1 · The coin', 'A coin is a ruler.', 'A ₹10 coin is exactly <b>27 mm</b> across, so one photo measures the item. One picture, one spoken sentence and one big button per step. <span class="m">Plain geometry on the phone, at no cost.</span>'));
   mark('measure'); await sleep(3200);
@@ -62,8 +81,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await app.locator('#bSamples button').nth(0).click(); await app.locator('#bResult .verdict').waitFor({ timeout: 120000 });
   await sleep(500); await scrollTo('#bResult'); await sleep(5500);
   // 8. numbers + end
-  await page.evaluate(() => full('Cost is a feature', '₹0.00 per listing.', 'Measuring is plain code. The AI runs on the phone. The photo never leaves it. A cloud model is optional, with the seller\'s own key, only for unsure cases.',
-    [['0.7 %', 'median size error, 24 test scenes'], ['0', 'server calls'], ['~2 s', 'measure and AI check'], ['₹0.00', 'per listing']]));
+  await page.evaluate(() => full('Cost is a feature', '₹0.00 per listing.', 'Measuring is plain code. The AI runs on the phone. The photo never leaves it. Agent mode is optional, with the seller\'s own key: about ₹0.05 for a hard photo.',
+    [['0.7 %', 'median size error, 24 test scenes'], ['30°', 'tilted book: 23.5 cm, true 23.4'], ['~2 s', 'measure and AI check'], ['₹0.00', 'per listing']]));
   mark('numbers'); await sleep(8000);
   await page.evaluate(() => full('CoinPeel · Team OnionCore', 'List honestly. Buy confidently.<br>Return less.', 'Open source. Runs in any phone browser, in English, Hindi and Bengali.<br><span class="m">github.com/oniondas/coinpeel</span>'));
   mark('end'); await sleep(6000);
