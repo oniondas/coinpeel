@@ -22,8 +22,9 @@ const KEY = 'cp_agent', TYPES = ['top', 'bottom', 'bent', 'flat', 'round', 'rect
 // real recorded Gemini answers. Turning it off is remembered.
 export function agentConf() {
   let c = {}; try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { /* private mode */ }
-  const key = c.key || '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
-  return { on: c.on !== false, key, via, proxy: key ? '' : AGENT.proxy, model: MODELS[c.model] ? c.model : AGENT.model };
+  const model = MODELS[c.model] ? c.model : AGENT.model, claude = model.startsWith('claude-');   // Claude runs only through our proxy
+  const key = claude ? '' : c.key || '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
+  return { on: c.on !== false, key, via, proxy: key ? '' : AGENT.proxy, model };
 }
 export function setAgentConf(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (_) { /* private mode */ } }
 
