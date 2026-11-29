@@ -343,23 +343,21 @@ pre{background:var(--steel);border-radius:10px;padding:10px;overflow:auto}
 @media (prefers-reduced-motion:no-preference){.agtrace li.run{animation:agp 1s ease-in-out infinite alternate}@keyframes agp{to{opacity:.45}}}
 .agpanel [hidden]{display:none}
 
-/* first-visit nudge: a CoinPeel sticker. Its coin peels back a little once, a hand-drawn arrow curls up to the
-   Agent button, and "Later" peels the whole sticker off into that button. Fade/transform only, no bounce. */
-.ornudge{position:relative;z-index:7;display:flex;gap:12px;align-items:flex-start;margin:30px var(--gx) 10px;padding:14px 14px 14px 12px;border-radius:18px 18px 18px 6px;background:var(--steel);color:var(--ink);transform-origin:calc(100% - 60px) -60px;transition:transform .45s cubic-bezier(.3,.7,.2,1),opacity .35s ease-in}
+/* OpenRouter sign-in: a small CoinPeel sticker with one button. On the first visit the page dims and a hand-drawn
+   arrow points at the button; a tap anywhere else clears the dim and the arrow, the button stays. */
+.ordim{position:fixed;inset:0;z-index:7;background:rgba(17,20,24,.55);opacity:0;transition:opacity .3s ease-out}
+.ordim.on{opacity:1}.ordim[hidden]{display:none}
+.ornudge{position:relative;z-index:8;display:flex;gap:10px;align-items:center;width:max-content;max-width:calc(100% - 2 * var(--gx));margin:6px var(--gx) 10px;padding:8px 10px 8px 8px;border-radius:16px 16px 16px 5px;background:var(--steel)}
 .ornudge[hidden]{display:none}
-.ornudge.peel{transform:translate(8px,-46px) scale(.08) rotate(-14deg);opacity:0}
-.ortext{min-width:0}
-.ornudge p{margin:0 0 10px;font:15px/1.4 var(--font);color:var(--ink2);max-width:32ch}
-.ornudge p b{display:block;font-weight:700;font-size:17px;color:var(--ink);margin-bottom:2px}
-.ornb{display:flex;gap:8px;flex-wrap:wrap}
-.orcoin{flex:none;width:44px;height:44px;margin-top:2px}
+.ornudge .btn{min-height:44px;padding:0 18px;font-size:16px}
+.orcoin{flex:none;width:36px;height:36px}
 .orcoin .rim{fill:var(--brass)}.orcoin .core{fill:#c9cdd3}.orcoin .back{fill:var(--steel2)}
-.orcoin .flap{fill:var(--ink);stroke:var(--steel);stroke-width:1.2;stroke-linejoin:round;transform-origin:27.7px 12.3px}
+.orcoin .flap{fill:var(--ink);stroke:var(--steel);stroke-width:1.2;stroke-linejoin:round}
 .orcoin .flap,.orcoin .orcut{animation:orpeel 2.4s .6s cubic-bezier(.3,.7,.2,1) both}
 @keyframes orpeel{0%{transform:none}35%{transform:translate(-3px,3px)}70%,100%{transform:none}}
-.orarrow{position:absolute;right:58px;top:-50px;width:60px;height:52px;fill:none;stroke:var(--brass-ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-.orarrow path:first-child{stroke-dasharray:80;stroke-dashoffset:80;animation:ordraw .9s .4s ease-out forwards}
-.orarrow path:last-child{opacity:0;animation:orfade .2s 1.2s forwards}
+.orarrow{position:absolute;left:100%;top:6px;width:78px;height:70px;margin-left:-6px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;opacity:0;transition:opacity .25s}
+.ornudge.spot .orarrow{opacity:1}
+.ornudge.spot .orarrow path:first-child{stroke-dasharray:110;stroke-dashoffset:110;animation:ordraw .9s .35s ease-out forwards}
+.ornudge.spot .orarrow path:last-child{opacity:0;animation:orfade .2s 1.2s forwards}
 @keyframes ordraw{to{stroke-dashoffset:0}}@keyframes orfade{to{opacity:1}}
-@media (prefers-reduced-motion:reduce){.orarrow path,.orcoin *{animation:none!important;stroke-dashoffset:0!important;opacity:1!important}.ornudge{transition:none}}
-.ornb .btn{min-height:44px;padding:0 16px;font-size:15px}
+@media (prefers-reduced-motion:reduce){.orarrow path,.orcoin *{animation:none!important;stroke-dashoffset:0!important;opacity:1!important}.ordim,.orarrow{transition:none}}
