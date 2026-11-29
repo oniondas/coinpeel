@@ -8,7 +8,7 @@
 // proxy: our serverless function that holds a key (api/agent.js on Vercel), so anyone can try agent mode without one.
 // Same origin on coinpeel.bigdas.com; the GitHub/githack mirrors call it across origins (CORS allowlist).
 const ONVERCEL = typeof location !== 'undefined' && /(^|\.)bigdas\.com$|\.vercel\.app$/.test(location.hostname);
-export const AGENT = { model: 'claude-haiku-5-5-think', inrPerUsd: 88, side: 768, proxy: ONVERCEL ? '/api/agent' : (typeof location !== 'undefined' && /^(raw\.githack\.com|oniondas\.github\.io|localhost)$/.test(location.hostname) ? 'https://coinpeel.bigdas.com/api/agent' : '') };
+export const AGENT = { model: 'claude-haiku-5-5-think', check: false, inrPerUsd: 88, side: 768, proxy: ONVERCEL ? '/api/agent' : (typeof location !== 'undefined' && /^(raw\.githack\.com|oniondas\.github\.io|localhost)$/.test(location.hostname) ? 'https://coinpeel.bigdas.com/api/agent' : '') };
 // Fast: 3.1 Flash-Lite (published prices; in a 29 Nov bench on real photos: 2.2 s, well-formed points every run,
 // where 3.5 Flash-Lite often returned a point as a box). Precise: Google's embodied-reasoning model, built for pointing and boxes in
 // 0-1000 image coordinates; its price is not in our table, so the app shows tokens instead of rupees for it.
@@ -23,8 +23,8 @@ const KEY = 'cp_agent', TYPES = ['top', 'bottom', 'bent', 'flat', 'round', 'rect
 export function agentConf() {
   let c = {}; try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { /* private mode */ }
   // Claude runs only through our proxy; a seller's own Gemini key switches the model to Gemini
-  let model = MODELS[c.model] ? c.model : AGENT.model; if (c.key && model.startsWith('claude-')) model = 'gemini-3.1-flash-lite';
-  const key = model.startsWith('claude-') ? '' : c.key || '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
+  const model = MODELS[c.model] && c.model.startsWith('claude-') ? c.model : AGENT.model;   // Claude only, through our proxy
+  const key = '', via = key ? 'own' : AGENT.proxy ? 'shared' : 'replay';
   return { on: c.on !== false, key, via, proxy: key ? '' : AGENT.proxy, model };
 }
 export function setAgentConf(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (_) { /* private mode */ } }

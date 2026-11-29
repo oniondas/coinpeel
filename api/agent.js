@@ -3,7 +3,7 @@
 // allowed model, from our pages, with a per-IP hourly limit and a daily cap (best effort per instance; the key's own
 // quota in Google Cloud is the hard cap). Nothing is stored or logged except counters.
 export const config = { runtime: 'edge' };
-const MODELS = ['gemini-3.1-flash-lite', 'gemini-robotics-er-2-preview', 'claude-haiku-5-5', 'claude-haiku-5-5-think', 'claude-sonnet-5-5'];
+const MODELS = ['claude-haiku-5-5', 'claude-haiku-5-5-think', 'claude-sonnet-5-5'];
 // Claude settings per menu entry: Haiku fast (thinking off, low effort), Haiku with thinking, Sonnet at low effort
 const CLAUDE = { 'claude-haiku-5-5': { model: 'claude-haiku-5-5', thinking: { type: 'disabled' }, effort: 'low' },
   'claude-haiku-5-5-think': { model: 'claude-haiku-5-5', effort: 'medium' }, 'claude-sonnet-5-5': { model: 'claude-sonnet-5-5', effort: 'low' } };
@@ -38,8 +38,7 @@ export default async function handler(req) {
   let model2 = model;
   if (model.startsWith('claude-')) {   // Claude first; only if it fails does the same request go to Gemini (when keys exist)
     const c = await claude(model, parts[0].inline_data.data, parts[1].text, cors, no);
-    if (c.status === 200 || !keys.length) return c;
-    model2 = 'gemini-3.1-flash-lite';
+    return c;   // Claude only: no Gemini fallback
   }
   // Order of attempts: the asked model on each working key, then a sibling model when Google says the model is busy.
   // A key that answered "no credit / not allowed" is skipped for 10 minutes, so one dead key never costs every call a round trip.
