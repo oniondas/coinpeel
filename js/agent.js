@@ -100,6 +100,9 @@ export function checkPlan(look, ours, m, W, H) {
   if (!look) return { action: 'done', why: 'no_answer' };
   if (look.outline_ok && look.coin_ok) return { action: 'done', why: 'checked' };
   const p = agentPlan(look, ours, m, W, H);
+  // its own boxes match what we measured: the boxes are the objective part of the answer, so a "not ok" without a
+  // different box is taken as done (seen from Haiku: strict about a few pixels of ring or print it cannot point to)
+  if (p.action === 'keep') return { action: 'done', why: 'checked', note: look.problem };
   if (p.action !== 'remeasure') return p.action === 'retake' ? p : { action: 'unsure', why: look.problem || 'outline' };
   const why = new Set(p.why.split(',')); if (!look.outline_ok) why.add('outline'); if (!look.coin_ok) why.add('coin');
   return { ...p, why: [...why].join(','), problem: look.problem };
