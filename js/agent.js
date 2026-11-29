@@ -153,7 +153,8 @@ async function callGemini(b64, prompt, conf, fetchFn) {
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: prompt }] }],
         generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) });
     let r = await call();   // a busy model (503/429/500) gets one more try after a short pause
-    if ([429, 500, 503].includes(r.status)) { await new Promise((ok) => setTimeout(ok, 700)); r = await call(); }
+    if (conf.key && [429, 500, 503].includes(r.status)) {   // the proxy already retries across keys and models
+      await new Promise((ok) => setTimeout(ok, 700)); r = await call(); }
     if (!r.ok) return (!conf.key && (await replay(conf, t0))) || { error: `HTTP ${r.status}`, ms: Math.round(performance.now() - t0) };
     const j = await r.json(), text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
     return { look: parseLook(text), cost: costOf(j?.usageMetadata, conf.model), ms: Math.round(performance.now() - t0) };

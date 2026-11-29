@@ -6,7 +6,10 @@ export const config = { runtime: 'edge' };
 const MODELS = ['gemini-3.1-flash-lite', 'gemini-robotics-er-2-preview'];
 const ORIGINS = [/^https:\/\/coinpeel\.bigdas\.com$/, /^https:\/\/[a-z0-9-]+\.vercel\.app$/, /^https:\/\/oniondas\.github\.io$/, /^https:\/\/raw\.githack\.com$/, /^http:\/\/localhost(:\d+)?$/];
 const PER_IP_HOUR = 40, PER_DAY = 1500, MAX_BYTES = 600000;
-const hits = new Map(); let day = '', dayCount = 0, next = 0;
+const hits = new Map(), dead = new Map(); let day = '', dayCount = 0, next = 0;
+// when the asked model is overloaded (503), try a sibling; the whole call stays under the app's own 15 s timeout
+const ALT = { 'gemini-3.1-flash-lite': ['gemini-2.5-flash-lite', 'gemini-2.5-flash'], 'gemini-robotics-er-2-preview': ['gemini-3.1-flash-lite'] };
+const BUDGET_MS = 13000, PER_TRY_MS = 6000;
 
 export default async function handler(req) {
   const origin = req.headers.get('origin') || '', okOrigin = !origin || ORIGINS.some((r) => r.test(origin));
@@ -29,10 +32,23 @@ export default async function handler(req) {
   const today = new Date().toISOString().slice(0, 10); if (day !== today) { day = today; dayCount = 0; }
   if (++dayCount > PER_DAY) return no(429, 'daily cap');
   const clean = { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: parts[0].inline_data.data } }, { text: parts[1].text }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } };
-  const payload = JSON.stringify(clean), start = next++ % keys.length; let r;
-  for (let i = 0; i < keys.length; i++) {
-    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': keys[(start + i) % keys.length] }, body: payload });
+  // Order of attempts: the asked model on each working key, then a sibling model when Google says the model is busy.
+  // A key that answered "no credit / not allowed" is skipped for 10 minutes, so one dead key never costs every call a round trip.
+  const payload = JSON.stringify(clean), start = next++ % keys.length, now = Date.now(), t0 = now;
+  const live = keys.map((_, i) => keys[(start + i) % keys.length]).filter((key) => !(dead.get(key) > now));
+  const order = []; for (const m of [model, ...(ALT[model] || [])]) for (const key of (live.length ? live : keys)) order.push([m, key]);
+  let r = null, best = null;
+  for (const [m, key] of order) {
+    const left = BUDGET_MS - (Date.now() - t0); if (left < 1500) break;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.min(PER_TRY_MS, left));
+    try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: payload }); }
+    catch (_) { r = null; continue; } finally { clearTimeout(timer); }
+    if (r.ok) return new Response(r.body, { status: 200, headers: { ...cors, 'content-type': 'application/json', 'x-model': m } });
+    if ([401, 402, 403].includes(r.status)) dead.set(key, Date.now() + 600000);
+    if (!best || best.status === 402 || best.status === 403) best = r;   // report "busy" over "no credit": it is the useful one
     if (![401, 402, 403, 429, 500, 503].includes(r.status)) break;
   }
+  if (!best && !r) return no(504, 'gemini timeout');
+  r = best || r;
   return new Response(r.body, { status: r.status, headers: { ...cors, 'content-type': 'application/json' } });
 }
