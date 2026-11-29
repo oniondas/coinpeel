@@ -1,2 +1,2 @@
 { "name": "CoinPeel", "short_name": "CoinPeel", "description": "The ₹10 coin that stops returns", "start_url": "./#sell", "display": "standalone",
-  "background_color": "#f3ecdd", "theme_color": "#171a3d", "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+  "background_color": "#ffffff", "theme_color": "#111418", "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
