@@ -27,3 +27,7 @@ test('box maths and cost per call', () => {
   assert.deepEqual(toN(fromN([100, 200, 300, 400], W, H), W, H), [100, 200, 300, 400]);
   const c = costOf({ promptTokenCount: 700, candidatesTokenCount: 150 }); assert.ok(c.inr > 0 && c.inr < 0.2, `₹${c.inr} per photo`);
 });
+test('real Flash-Lite answer (29 Nov) gave item_point as a 4-value box: its centre is used', () => {
+  const l = parseLook(JSON.stringify({ coin_box_2d: [394, 423, 461, 513], item_box_2d: [493, 365, 758, 616], item_point: [616, 426, 687, 458], item_type: 'rect' }));
+  assert.deepEqual(l.point, [651.5, 442]);
+});

@@ -40,7 +40,9 @@ export const fromN = (n, W, H) => ({ x0: n[1] / 1000 * W, y0: n[0] / 1000 * H, x
 export function parseLook(text) {
   let j; try { j = JSON.parse(String(text).replace(/^```(json)?|```$/gm, '').trim()); } catch (_) { return null; }
   if (!j || typeof j !== 'object') return null;
-  const pt = Array.isArray(j.item_point) && j.item_point.length === 2 && j.item_point.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) ? j.item_point : null;
+  // a point given as a small box ([y0,x0,y1,x1], seen from Flash-Lite) becomes its centre
+  const ip = Array.isArray(j.item_point) && j.item_point.length === 4 ? [(j.item_point[0] + j.item_point[2]) / 2, (j.item_point[1] + j.item_point[3]) / 2] : j.item_point;
+  const pt = Array.isArray(ip) && ip.length === 2 && ip.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) ? ip : null;
   return { coin: okBox(j.coin_box_2d) ? j.coin_box_2d : null, item: okBox(j.item_box_2d) ? j.item_box_2d : null, point: pt,
     type: TYPES.includes(j.item_type) ? j.item_type : null, coin_ok: j.coin_ok === true, outline_ok: j.outline_ok === true, laid_ok: j.laid_ok !== false,
     retake: typeof j.retake === 'string' && j.retake.trim() ? j.retake.trim().slice(0, 200) : null };
