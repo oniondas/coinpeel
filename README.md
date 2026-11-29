@@ -5,6 +5,34 @@ Then the buyer uses the same coin to check fit before buying and the parcel at t
 
 Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), buildathon 28–29 Nov 2026
 
+### ▶ Watch the demo (2 min, no GitHub needed)
+**Video:** https://coinpeel.bigdas.com/media/CoinPeel_demo.mp4 <!-- YOUTUBE_LINK: replace with the unlisted YouTube link -->
+
+### How it works
+
+```mermaid
+flowchart LR
+  A["📷 One photo<br/>item + ₹10 coin"] --> B["Coin detection<br/>(OpenCV.js, on the phone)"]
+  B --> C["Perspective correction<br/>coin ellipse + gyro tilt"]
+  C --> D["Measure<br/>outline → cm<br/>chest · length · waist"]
+  D --> E{"Agent check<br/>Gemini 3.1 Flash-Lite<br/>(Haiku 5.5 backup / OpenRouter free)"}
+  E -- agrees --> F["Proof of Measure<br/>signed receipt + QR"]
+  E -- "coin / outline off" --> D
+  D -. "Android + ARCore" .-> G["AR second ruler<br/>fused with coin"]
+  G -.-> F
+  H["🗣 Seller sentence<br/>Hindi · English · Bengali"] --> I["Claim check<br/>size, length, fabric vs photo"]
+  D --> I --> F
+  F --> J["Buyer: Fit check<br/>(own garment + coin)"]
+  F --> K["Buyer: Doorstep check<br/>(delivered item + coin)"]
+```
+
+### Real phone photos, measured
+
+| T-shirt on a floor | Boxers | Pi case on a busy bedsheet |
+|---|---|---|
+| ![T-shirt: chest 57.5 cm, length 72.2 cm](docs/img/result_tee.jpg) | ![Boxers: waist 43 cm, length 44.2 cm](docs/img/result_boxers.jpg) | ![Pi case: 10.5 × 7.3 cm](docs/img/result_busy_sheet.jpg) |
+| Chest 57.5 cm · length 72.2 cm | Waist 43 cm · length 44.2 cm | 10.5 × 7.3 cm (agent fixed the outline) |
+
 ### Try it in 30 seconds (no coin, no camera, no key needed)
 1. Open **https://coinpeel.bigdas.com** on any phone or laptop (backup: https://coinpeel.vercel.app or https://raw.githack.com/oniondas/coinpeel/main/index.html).
 2. Under **Or try a sample**, tap a photo: it is measured in a few seconds, lines drawn on the photo.
@@ -15,9 +43,9 @@ Team **OnionCore** · Code to Cart: AI × E-commerce (KartAI × CodeXcelerate), 
 - **Demo video:** https://coinpeel.bigdas.com/media/CoinPeel_demo.mp4 · **Deck:** https://coinpeel.bigdas.com/media/CoinPeel_deck.pdf
 - **Agent mode (Look → Measure → Check → Fix):** Gemini 3.1 Flash-Lite finds the coin and the item, our code measures,
   then Gemini checks our outline drawn on the photo and our code fixes it if needed (at most 3 calls, about ₹0.05–0.15).
-  **Judges, no key needed:** tap the **Busy sheet** sample (a real phone photo); the loop replays the real recorded Gemini
-  answers for that photo, labelled as a replay. On coinpeel.bigdas.com the agent also runs **live on any photo** with
-  no key (our rate-limited proxy, api/agent.js); or tap **Agent** and paste your own Gemini key.
+  **Judges, no key needed:** the samples open instantly from a saved, agent-checked run of the same code, and the agent
+  then checks them again live. On coinpeel.bigdas.com the agent runs **live on any photo** with no key (our rate-limited
+  proxy, api/agent.js), or tap **Sign in with OpenRouter** to use free models on your own account.
 - **Cost:** ₹0.00 per listing on the phone without the agent; the photo never leaves it.
 - **Two rulers:** on Android phones with ARCore, AR measures the same sides and is fused with the coin.
 
