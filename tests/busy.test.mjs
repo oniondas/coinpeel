@@ -51,3 +51,10 @@ test('burst: the median of photo and frames, spread joins the error, a frame of 
   assert.equal(wild.width_cm, 55); assert.ok(wild.err_pct >= 9, `err ${wild.err_pct}`);
   assert.equal(combineBurst(main, []), main);
 });
+// Coin pushed against the item (real-phone report, 29 Nov: a coin touching a tablet was missed and the scale went wrong).
+// Built from the paper photo: the coin moved to touch the case's right edge. Found by its rim, cut out of the outline.
+test('a coin touching the item is found by its rim and kept out of the item', () => {
+  const r = measure(cv, readImage('samples/real/scene_coin_touching.jpg'), { coinMm: 27 });
+  assert.ok(r.ok, r.reason); assert.equal(r.coin_found, 'rim');
+  assert.ok(Math.abs(r.width_cm - 7.3) / 7.3 < 0.07, `width ${r.width_cm} (the coin must not widen the case)`);
+});

@@ -276,11 +276,38 @@ function measureCore(cv, img, opts = {}) {
       if (lc) { coin = lc.blob; coinDist = lc.dist; how0 = 'local'; }
       else if (!hint && top && pool !== cands) return fail('busy_background', 'The surface has round dots or prints that look like coins. Put the item and coin on a plain sheet or floor.', { blur });
     }
+    // ---- Coin check (real-phone finding, 29 Nov: a printed heart was taken as the coin; a coin touching a tablet was
+    // missed). A coin has a sharp rim the whole way round, right where its ellipse says. Check the pick on 72 rays; if it
+    // fails, or there is no pick, look for circles by their edges (Hough) and keep one that passes the same check.
+    let G = null;
+    {
+      const g3 = keep(new cv.Mat()), gx = keep(new cv.Mat()), gy = keep(new cv.Mat()); cv.GaussianBlur(gray, g3, new cv.Size(3, 3), 0);
+      cv.Sobel(g3, gx, cv.CV_32F, 1, 0, 3); cv.Sobel(g3, gy, cv.CV_32F, 0, 1, 3); const X = gx.data32F, Y = gy.data32F; G = new Float32Array(N);
+      for (let i = 0; i < N; i++) G[i] = Math.sqrt(X[i] * X[i] + Y[i] * Y[i]);
+    }
+    const cov0 = coin ? rimCoverage(G, W, H, coin.ell) : 0;
+    if (opts.debug) opts.coinCov = +cov0.toFixed(2);
+    if (!(cov0 >= 0.6) && !(hint && coin)) {
+      const hc = houghCoins(cv, gray, G, W, H, hint);
+      if (opts.debug) opts.hough = hc.map((c) => [Math.round(c.ell.center.x), Math.round(c.ell.center.y), Math.round(c.ell.size.width), +c.cov.toFixed(2)]);
+      const best = hc[0];
+      if (best && best.cov >= Math.max(0.72, cov0 + 0.15)) { coin = best; how0 = 'rim'; coinDist = dist; }
+    }
     if (!coin && hint) return fail('coin_missing', 'Could not see a coin where you tapped. Tap right on the coin, or retake with the coin a hand\'s width from the item.', { blur, tapCoin: true });
     if (!coin) return fail('coin_missing', 'Coin not found. Put a ₹10 coin flat next to the item, fully visible and not touching it.', { blur, ...(opts.debug ? { thr, bgNoise, blobs: blobs.map((b) => ({ area: b.area, solidity: +b.solidity.toFixed(3), fill: +b.fill.toFixed(3), touches: b.touches, cx: b.rect.x + b.rect.width / 2, cy: b.rect.y + b.rect.height / 2, ratio: b.ell ? +(Math.min(b.ell.size.width, b.ell.size.height) / Math.max(b.ell.size.width, b.ell.size.height)).toFixed(3) : null })) } : {}) });
     const others = blobs.filter((b) => b !== coin && !(coin.parts || []).includes(b)).sort((a, b) => b.area - a.area);
     if (!others.length || others[0].area < coin.area * 4) return fail('product_missing', 'The coin is there but the item does not stand out from the surface. Lay it on a sheet of a different colour.', { blur });
-    let prod = others[0]; if (opts.debug) opts.others = others.slice(0, 4).map((b) => [Math.round(b.area), b.rect.x, b.rect.y, b.rect.width, b.rect.height, b.touches]);
+    let prod = others[0];
+    // a coin found by its rim may sit on or against the item: cut its disc out of the item's outline
+    if (coin.fromRim && cv.pointPolygonTest(prod.ct, coin.ell.center, true) > -0.6 * coin.ell.size.width) {
+      const pm = keep(cv.Mat.zeros(H, W, cv.CV_8UC1)), mv = keep(new cv.MatVector()); mv.push_back(prod.ct); cv.drawContours(pm, mv, 0, new cv.Scalar(255), -1);
+      cv.circle(pm, new cv.Point(Math.round(coin.ell.center.x), Math.round(coin.ell.center.y)), Math.round(coin.ell.size.width * 0.56), new cv.Scalar(0), -1);
+      cv.morphologyEx(pm, pm, cv.MORPH_OPEN, k5);
+      const c4 = keep(new cv.MatVector()), h4 = keep(new cv.Mat()); cv.findContours(pm, c4, h4, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+      let bi = -1, ba = 0; for (let i = 0; i < c4.size(); i++) { const a = cv.contourArea(c4.get(i)); if (a > ba) { ba = a; bi = i; } }
+      if (bi >= 0) { const ct = keep(c4.get(bi)); prod = { ...prod, ct, area: ba, rect: cv.boundingRect(ct) }; }
+    }
+    if (opts.debug) opts.others = others.slice(0, 4).map((b) => [Math.round(b.area), b.rect.x, b.rect.y, b.rect.width, b.rect.height, b.touches]);
     // Printed surface: dots that touch the item join its outline as bumps (virtual studio and scorecard: +1 cm on every
     // item on a polka-dot sheet). An opening one dot wide removes bumps that size and leaves the item's own shape.
     // Same for thin spurs: a tile's grout line or a strip of shadow that joins the outline through a narrow neck. Only
@@ -1147,4 +1174,50 @@ export function thicknessFix(m1, m2) {
   const disagree = Math.max(...[0, 1].map((k) => Math.abs(s1[k] - s2[k]) / S[k])) * 100;
   return { ok: true, length_cm: +S[0].toFixed(1), width_cm: +S[1].toFixed(1), height_cm: +(0.75 * tP / 10).toFixed(1),
     err_pct: +(Math.max(m1.err_pct, m2.err_pct) + disagree + 1).toFixed(1), ratio: +ratio.toFixed(2) };
+}
+
+// Share of 72 rays on which the strongest edge near the ellipse sits on the ellipse (within 6 %) and stands out from the
+// surface just outside it. A coin: ~0.9. A printed heart (a notch, a point, soft print edges) or a stain: well under 0.6.
+function rimCoverage(G, W, H, ell) {
+  const cx = ell.center.x, cy = ell.center.y, a = ell.size.width / 2, b = ell.size.height / 2, phi = ell.angle * Math.PI / 180;
+  if (!(a > 3 && b > 3)) return 0;
+  const at = (x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= W || y >= H ? 0 : G[y * W + x]; };
+  let ok = 0, n = 0;
+  for (let k = 0; k < 72; k++) {
+    const t = k / 72 * 2 * Math.PI, c = Math.cos(t - phi), s = Math.sin(t - phi), r = a * b / Math.sqrt((b * c) ** 2 + (a * s) ** 2);
+    const dx = Math.cos(t), dy = Math.sin(t); let best = 0, br = 0;
+    for (let q = 0.8 * r; q <= 1.2 * r; q += 0.5) { const v = at(cx + dx * q, cy + dy * q); if (v > best) { best = v; br = q; } }
+    let out = 0; for (let q = 1.3 * r; q <= 1.6 * r; q += 1) out = Math.max(out, at(cx + dx * q, cy + dy * q));
+    n++; if (best > 30 && Math.abs(br / r - 1) < 0.06 && best > 1.4 * out) ok++;
+  }
+  return ok / Math.max(1, n);
+}
+// Circles found by their edges alone, ranked by rim coverage. Repeated look-alikes (a polka-dot print) are dropped
+// unless the seller tapped one.
+function houghCoins(cv, gray, G, W, H, hint) {
+  const k = Math.min(1, 1000 / Math.max(W, H)), sm = new cv.Mat(), cs = new cv.Mat();
+  try {
+    cv.resize(gray, sm, new cv.Size(Math.round(W * k), Math.round(H * k)), 0, 0, cv.INTER_AREA); cv.GaussianBlur(sm, sm, new cv.Size(5, 5), 1.2);
+    const mx = Math.max(sm.cols, sm.rows);
+    cv.HoughCircles(sm, cs, cv.HOUGH_GRADIENT, 1.2, mx * 0.03, 110, 26, Math.round(mx * 0.007), Math.round(mx * 0.07));
+    const out = [];
+    for (let i = 0; i < cs.cols && i < 60; i++) {
+      const x = cs.data32F[i * 3] / k, y = cs.data32F[i * 3 + 1] / k, r = cs.data32F[i * 3 + 2] / k;
+      if (x - r < 2 || y - r < 2 || x + r > W - 2 || y + r > H - 2) continue;
+      // the Hough radius is rough: try a few and keep the best rim
+      let bestE = null, bestC = 0;
+      for (const f of [0.9, 0.95, 1, 1.05, 1.1]) { const e = { center: { x, y }, size: { width: 2 * r * f, height: 2 * r * f }, angle: 0 }, c = rimCoverage(G, W, H, e); if (c > bestC) { bestC = c; bestE = e; } }
+      if (bestC < 0.6) continue;
+      const rr = bestE.size.width / 2;
+      out.push({ ell: bestE, cov: bestC, area: Math.PI * rr * rr, solidity: 1, fill: 1, touches: false, score: bestC, fromRim: true,
+        rect: { x: Math.round(x - rr), y: Math.round(y - rr), width: Math.round(2 * rr), height: Math.round(2 * rr) } });
+    }
+    let pool = out;
+    if (hint) pool = out.filter((c) => Math.hypot(c.ell.center.x - hint.x, c.ell.center.y - hint.y) < 0.05 * Math.max(W, H) + c.ell.size.width / 2);
+    else {
+      const twins = (c) => out.filter((o) => o !== c && Math.abs(o.ell.size.width / c.ell.size.width - 1) < 0.15).length;
+      pool = out.filter((c) => twins(c) < 3);
+    }
+    return pool.sort((a, b) => b.cov - a.cov);
+  } finally { sm.delete(); cs.delete(); }
 }
