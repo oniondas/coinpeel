@@ -410,7 +410,9 @@ function agentPaint() {
 function initAgent() {
   const panel = $('#agPanel'), c0 = agentConf(); agentPaint();
   $('#orNudgeGo').onclick = () => orSignIn().catch(() => toast('OpenRouter sign-in failed'));
-  $('#orNudgeX').onclick = () => { try { localStorage.setItem('cp_or_later', '1'); } catch (_) { /* private mode */ } $('#orNudge').hidden = true; };
+  $('#orNudgeX').onclick = () => { try { localStorage.setItem('cp_or_later', '1'); } catch (_) { /* private mode */ }
+    const n = $('#orNudge'); if (calm()) { n.hidden = true; return; }   // peel the sticker off into the Agent button
+    n.classList.add('peel'); setTimeout(() => { n.hidden = true; n.classList.remove('peel'); }, 460); };
   $('#orBtn').onclick = () => { if (orKey()) { orSignOut(); agentPaint(); $('#agModel').value = agentConf().model; toast(t('ag_or_bye')); } else orSignIn().catch(() => toast('OpenRouter sign-in failed')); };
   // back from openrouter.ai with ?code=...: swap it for the seller's key, then show the panel signed in
   orFinish().then((ok) => { if (!ok) return; agentPaint(); toast(t('ag_or_ok')); panel.hidden = false; $('#agOn').checked = true; $('#agModel').value = agentConf().model; }).catch(() => toast('OpenRouter sign-in failed'));

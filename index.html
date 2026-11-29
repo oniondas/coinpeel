@@ -28,8 +28,14 @@
 </header>
 <aside class="ornudge" id="orNudge" hidden>
   <svg class="orarrow" viewBox="0 0 70 60" aria-hidden="true"><path d="M4 56c11-1 23-7 31-17 7-9 11-20 13-32"/><path d="M40 14l8-9 5 11"/></svg>
-  <p><b data-t="or_n_h"></b> <span data-t="or_n_p"></span></p>
-  <div class="ornb"><button class="btn primary" id="orNudgeGo" type="button"><span data-t="or_n_go"></span></button><button class="btn ghost" id="orNudgeX" type="button"><span data-t="or_n_x"></span></button></div>
+  <svg class="orcoin" viewBox="0 0 40 40" aria-hidden="true">
+    <defs><clipPath id="orcc"><path class="orcut" d="M-4 -4H11.46L44 28.54V44H-4z"/></clipPath></defs>
+    <circle cx="20" cy="20" r="17" class="back"/>
+    <g clip-path="url(#orcc)"><circle cx="20" cy="20" r="17" class="rim"/><circle cx="20" cy="20" r="10.5" class="core"/></g>
+    <path class="flap" d="M18.52 3.06A17 17 0 0 0 36.94 21.48z"/>
+  </svg>
+  <div class="ortext"><p><b data-t="or_n_h"></b><span data-t="or_n_p"></span></p>
+  <div class="ornb"><button class="btn primary" id="orNudgeGo" type="button"><span data-t="or_n_go"></span></button><button class="btn ghost" id="orNudgeX" type="button"><span data-t="or_n_x"></span></button></div></div>
 </aside>
 <section class="agpanel" id="agPanel" hidden aria-labelledby="agH">
   <h2 id="agH" data-t="ag_title"></h2>
